@@ -13,6 +13,51 @@ use serde::{Deserialize, Serialize};
 use crate::home::Home;
 use crate::store::{self, Store};
 
+pub mod runtime;
+
+/// Starts every plugin that is installed and turned on, and hands them to the board.
+///
+/// A plugin that cannot start is reported and skipped: the board still works without it.
+pub async fn start_all(home: &Home) -> Vec<std::sync::Arc<runtime::Running>> {
+    let store = match home.store() {
+        Ok(store) => store,
+        Err(e) => {
+            eprintln!("craft-core: cannot read the plugins: {e}");
+            return Vec::new();
+        }
+    };
+    let plugins = match store.plugins().list() {
+        Ok(plugins) => plugins,
+        Err(e) => {
+            eprintln!("craft-core: cannot read the plugins: {e}");
+            return Vec::new();
+        }
+    };
+    let mut running = Vec::new();
+    for record in plugins {
+        if !record.enabled {
+            continue;
+        }
+        match start_one(home, &record).await {
+            Ok(plugin) => running.push(plugin),
+            Err(e) => eprintln!("craft-core: {} did not start: {e}", record.name),
+        }
+    }
+    running
+}
+
+/// Starts one plugin and asks it what it can do.
+async fn start_one(home: &Home, record: &PluginRecord) -> Result<std::sync::Arc<runtime::Running>> {
+    let entry = match record.manifest.craft_core.transport {
+        Transport::Wasm => home.plugin_dir(&record.name).join(&record.manifest.craft_core.entry),
+        Transport::Remote => {
+            anyhow::bail!("a plugin from an address needs the network, which this board does not use yet");
+        }
+    };
+    let running = runtime::start(record, &entry).await?;
+    Ok(std::sync::Arc::new(running))
+}
+
 /// Lists the plugins the board has.
 pub fn list(home: &Home) -> Result<()> {
     let store = home.store()?;
@@ -31,8 +76,29 @@ pub fn list(home: &Home) -> Result<()> {
 }
 
 /// Installs a plugin from a file on this computer or an address somewhere else.
+///
+/// A plugin is a folder or a manifest with its module beside it. The module is copied into the
+/// board's own folder, so the plugin keeps working wherever the board's data folder goes.
 pub fn install(home: &Home, source: &str) -> Result<()> {
-    let manifest = read_manifest(source)?;
+    let path = Path::new(source);
+    let manifest_path = if path.is_dir() { path.join("plugin.json") } else { path.to_path_buf() };
+    let manifest = read_manifest(&manifest_path.to_string_lossy())?;
+    let dir = home.plugin_dir(&manifest.name);
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+
+    // The module the manifest names, copied next to the manifest in the board's own folder.
+    let entry = &manifest.craft_core.entry;
+    if manifest.craft_core.transport == Transport::Wasm {
+        let from = if path.is_dir() { path.join(entry) } else { path.with_file_name(entry) };
+        let to = dir.join(entry);
+        std::fs::copy(&from, &to).with_context(|| format!("cannot copy {} to {}", from.display(), to.display()))?;
+    }
+    // The manifest itself, so the board can show what the plugin asked for without running it.
+    let manifest_text =
+        serde_json::to_string_pretty(&manifest).map_err(|e| anyhow::anyhow!("this manifest cannot be saved: {e}"))?;
+    std::fs::write(dir.join("plugin.json"), manifest_text)
+        .with_context(|| format!("cannot write the manifest of {}", manifest.name))?;
+
     let store = home.store()?;
     let plugins = store.plugins();
     let record = PluginRecord {
@@ -53,12 +119,17 @@ pub fn install(home: &Home, source: &str) -> Result<()> {
     Ok(())
 }
 
-/// Removes a plugin and the values the user gave it.
+/// Removes a plugin, its files, and the values the user gave it.
 pub fn remove(home: &Home, name: &str) -> Result<()> {
     let store = home.store()?;
     let plugins = store.plugins();
     if !plugins.remove(name)? {
         anyhow::bail!("no plugin named {name:?} is installed");
+    }
+    // Its files go too: a module left behind would only take space.
+    let dir = home.plugin_dir(name);
+    if dir.exists() {
+        let _ = std::fs::remove_dir_all(&dir);
     }
     println!("Removed {name}.");
     Ok(())
@@ -499,5 +570,20 @@ mod tests {
         plugins.set_config("two", "token", "second").unwrap();
         assert_eq!(plugins.config("one", "token").unwrap().as_deref(), Some("first"));
         assert_eq!(plugins.config("two", "token").unwrap().as_deref(), Some("second"));
+    }
+
+    /// A plugin's tools carry its name, so two plugins never answer for each other.
+    #[test]
+    fn a_plugins_tools_are_told_apart_by_its_name() {
+        let tool: rmcp::model::Tool = serde_json::from_value(serde_json::json!({
+            "name": "greet",
+            "inputSchema": { "type": "object" }
+        }))
+        .unwrap();
+        let tools = runtime::names_of("hello", vec![tool]);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].0, "hello__greet");
+        // The tool keeps its own name, so the plugin can find it again.
+        assert_eq!(tools[0].1.name, "greet");
     }
 }

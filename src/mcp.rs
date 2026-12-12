@@ -53,8 +53,12 @@ const HTTP_INSTRUCTIONS: &str =
 const NO_PROJECTS: &str = "There are no projects yet. Create one with create_project.";
 
 pub async fn serve(home: Home) -> Result<()> {
-    let ctx = Ctx::at(home, std::env::current_dir().unwrap_or_default());
-    let server = CraftCore { ctx: Arc::new(ctx), tool_router: CraftCore::tools() };
+    let ctx = Ctx::at(home.clone(), std::env::current_dir().unwrap_or_default());
+    let server = CraftCore::plain(Arc::new(ctx));
+    // The plugins run before the agent connects, so its first tool list already has them.
+    for running in crate::plugin::start_all(&home).await {
+        server.with_plugin(running);
+    }
     serve_stdio(server).await
 }
 
@@ -106,18 +110,22 @@ async fn serve_stdio(server: CraftCore) -> Result<()> {
 
 /// `web::protect` checks Host and Origin, including when the board listens on the network,
 /// so rmcp's localhost-only list is turned off.
-pub fn http_service(home: Home, shutdown: CancellationToken) -> StreamableHttpService<CraftCore, LocalSessionManager> {
+pub fn http_service(
+    home: Home,
+    shutdown: CancellationToken,
+    running: Vec<Arc<crate::plugin::runtime::Running>>,
+) -> StreamableHttpService<CraftCore, LocalSessionManager> {
     let images = home.images();
     let ctx =
         Arc::new(Ctx { home, cwd: None, repos: Vec::new(), remotes: Vec::new(), images, host: Default::default() });
     let config = StreamableHttpServerConfig::default().disable_allowed_hosts().with_cancellation_token(shutdown);
-    // rmcp makes a server per session, and for some requests; the tool list is built once.
-    let tool_router = CraftCore::tools();
-    StreamableHttpService::new(
-        move || Ok(CraftCore { ctx: ctx.clone(), tool_router: tool_router.clone() }),
-        Default::default(),
-        config,
-    )
+    // rmcp makes a server per session, and for some requests; the tool list is built once. The
+    // plugins run in the board's own process, so every session sees the same ones.
+    let server = Arc::new(CraftCore::plain(ctx));
+    for plugin in running {
+        server.with_plugin(plugin);
+    }
+    StreamableHttpService::new(move || Ok(server.as_ref().clone()), Default::default(), config)
 }
 
 struct Ctx {
@@ -245,6 +253,51 @@ fn git_repos(dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
 pub struct CraftCore {
     ctx: Arc<Ctx>,
     tool_router: ToolRouter<Self>,
+    /// The plugins that are running, and the tools they brought.
+    plugin_tools: Arc<std::sync::RwLock<Vec<(String, rmcp::model::Tool)>>>,
+    /// How to reach each running plugin, by the prefix its tools carry.
+    plugin_peers: Arc<std::sync::RwLock<Vec<Arc<crate::plugin::runtime::Running>>>>,
+}
+
+impl CraftCore {
+    /// A board with no plugins running.
+    fn plain(ctx: Arc<Ctx>) -> Self {
+        Self { ctx, tool_router: Self::tools(), plugin_tools: Default::default(), plugin_peers: Default::default() }
+    }
+
+    /// The tools of the plugins that are running, by the name an agent calls them with.
+    fn plugin_tool_names(&self) -> Vec<String> {
+        self.plugin_tools.read().map(|t| t.iter().map(|(name, _)| name.clone()).collect()).unwrap_or_default()
+    }
+
+    /// Adds a running plugin's tools to the board's list, so an agent sees them like the
+    /// built-in ones.
+    fn with_plugin(&self, running: Arc<crate::plugin::runtime::Running>) {
+        let tools = crate::plugin::runtime::tools_of(std::slice::from_ref(&running));
+        if let Ok(mut list) = self.plugin_tools.write() {
+            list.extend(tools);
+        }
+        if let Ok(mut peers) = self.plugin_peers.write() {
+            peers.push(running);
+        }
+    }
+
+    /// Sends a call to the plugin that owns the tool, and answers what it said.
+    async fn call_plugin(&self, request: CallToolRequestParams) -> Result<CallToolResponse, ErrorData> {
+        let peers = self.plugin_peers.read().map(|p| p.clone()).unwrap_or_default();
+        let name = request.name.to_string();
+        // The plugin's tools carry its name, so two plugins never answer for each other.
+        let prefix = name.split_once("__").map(|(p, _)| p).unwrap_or_default().to_string();
+        let running = peers
+            .iter()
+            .find(|p| p.name == prefix)
+            .ok_or_else(|| ErrorData::internal_error(format!("no plugin owns {name}"), None))?;
+        let outcome = crate::plugin::runtime::call(running, &name, request.arguments).await;
+        match outcome {
+            Ok(text) => Ok(reply(Ok(text)).into()),
+            Err(e) => Err(ErrorData::internal_error(e.to_string(), None)),
+        }
+    }
 }
 
 /// Agents are told it is a string, which keeps the tool schemas short; a bare number is accepted too.
@@ -704,6 +757,10 @@ impl ServerHandler for CraftCore {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        // A plugin's tool goes to the plugin that brought it.
+        if self.plugin_tool_names().contains(&request.name.to_string()) {
+            return self.call_plugin(request).await;
+        }
         // Over HTTP, the board itself sends calls on when it joined another.
         if let Some(cwd) = &self.ctx.cwd
             && let Net::Joined(host) = Net::load(&self.ctx.home)
@@ -718,6 +775,26 @@ impl ServerHandler for CraftCore {
             return Ok(reply(outcome).into());
         }
         self.tool_router.call(ToolCallContext::new(self, request, context)).await
+    }
+
+    /// The tools of the board and of the plugins that are running, so an agent sees them all.
+    fn list_tools(
+        &self,
+        _request: Option<rmcp::model::PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<rmcp::model::ListToolsResult, rmcp::ErrorData>> + rmcp::service::MaybeSendFuture + '_
+    {
+        let mut tools: Vec<rmcp::model::Tool> = self.tool_router.map.values().map(|route| route.attr.clone()).collect();
+        if let Ok(plugins) = self.plugin_tools.read() {
+            for (name, tool) in plugins.iter() {
+                let mut tool = tool.clone();
+                // The agent calls the tool by the name the board gives it, so the schema and the
+                // list agree.
+                tool.name = name.clone().into();
+                tools.push(tool);
+            }
+        }
+        std::future::ready(Ok(rmcp::model::ListToolsResult { tools, ..Default::default() }))
     }
 
     fn get_info(&self) -> ServerConfig {
@@ -875,7 +952,7 @@ mod tests {
 
     impl Agent {
         fn start(home: Home, folder: &std::path::Path) -> Self {
-            let server = CraftCore { ctx: Arc::new(Ctx::at(home, folder.into())), tool_router: CraftCore::tools() };
+            let server = CraftCore::plain(Arc::new(Ctx::at(home, folder.into())));
             let (ours, theirs) = tokio::io::duplex(1 << 16);
             tokio::spawn(async move { server.serve(tokio::io::split(theirs)).await.unwrap().waiting().await });
             let (read, write) = tokio::io::split(ours);
@@ -912,7 +989,7 @@ mod tests {
     async fn shared(home: Home) -> u16 {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let app = axum::Router::new().nest_service("/mcp", http_service(home, CancellationToken::new()));
+        let app = axum::Router::new().nest_service("/mcp", http_service(home, CancellationToken::new(), Vec::new()));
         tokio::spawn(async move { axum::serve(listener, app).await });
         port
     }

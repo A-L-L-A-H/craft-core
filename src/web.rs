@@ -78,7 +78,10 @@ pub async fn serve(home: Home, open: bool) -> Result<()> {
     let shutdown = CancellationToken::new();
     let push = Arc::new(Push::load(&home));
     tokio::spawn(crate::push::watch(push.clone(), home.clone(), shutdown.clone()));
-    let app = router(home.clone(), guard.clone(), shutdown.clone(), push);
+    // The plugins run before the board answers, so an agent that connects right away already
+    // sees their tools.
+    let running = crate::plugin::start_all(&home).await;
+    let app = router(home.clone(), guard.clone(), shutdown.clone(), push, running);
     let serve = |listener, stop: CancellationToken| {
         let app = app.clone().into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(
@@ -177,12 +180,18 @@ async fn stop_signal() {
     }
 }
 
-fn router(home: Home, guard: Arc<Guard>, shutdown: CancellationToken, push: Arc<Push>) -> Router {
+fn router(
+    home: Home,
+    guard: Arc<Guard>,
+    shutdown: CancellationToken,
+    push: Arc<Push>,
+    running: Vec<Arc<crate::plugin::runtime::Running>>,
+) -> Router {
     // A joined board sends its agents to the shared one, while its page shows both boards.
     let mut agents = Router::new();
     if home.config.mcp_http {
         agents = agents
-            .nest_service("/mcp", crate::mcp::http_service(home.clone(), shutdown.clone()))
+            .nest_service("/mcp", crate::mcp::http_service(home.clone(), shutdown.clone(), running))
             .route_layer(middleware::from_fn_with_state(guard.clone(), forward));
     }
     let board = Router::new()
@@ -1275,7 +1284,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let hosts = hosts.iter().map(|h| h.to_string()).collect();
         let guard = Arc::new(Guard::new(port, Ipv4Addr::LOCALHOST.into(), net, hosts));
-        let mut app = router(home.clone(), guard, CancellationToken::new(), Arc::new(Push::load(home)));
+        let mut app = router(home.clone(), guard, CancellationToken::new(), Arc::new(Push::load(home)), Vec::new());
         if let Some(ip) = from {
             app = app.layer(Extension(ConnectInfo(SocketAddr::new(ip, 1))));
         }
@@ -1304,7 +1313,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let guard = Arc::new(Guard::new(port, Ipv4Addr::LOCALHOST.into(), Net::Private, Vec::new()));
-        let app = router(home.clone(), guard, shutdown, Arc::new(Push::load(home)));
+        let app = router(home.clone(), guard, shutdown, Arc::new(Push::load(home)), Vec::new());
         tokio::spawn(async move { axum::serve(listener, app).await });
         let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         conn.write_all(format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes()).await.unwrap();
@@ -1718,7 +1727,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let guard = Arc::new(Guard::new(port, Ipv4Addr::LOCALHOST.into(), net, Vec::new()));
-        let app = router(home.clone(), guard, CancellationToken::new(), Arc::new(Push::load(home)));
+        let app = router(home.clone(), guard, CancellationToken::new(), Arc::new(Push::load(home)), Vec::new());
         tokio::spawn(
             async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await },
         );

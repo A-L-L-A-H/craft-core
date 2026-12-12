@@ -1,0 +1,13 @@
+{
+  "manifest_version": "0.3",
+  "name": "hello",
+  "version": "0.1.0",
+  "description": "A plugin that says hello, to start from.",
+  "author": { "name": "CraftCore" },
+  "craft_core": {
+    "capabilities": ["tool"],
+    "permissions": [],
+    "transport": "wasm",
+    "entry": "hello.wasm"
+  }
+}
