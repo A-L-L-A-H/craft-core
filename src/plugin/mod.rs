@@ -121,6 +121,7 @@ pub fn install(home: &Home, source: &str, registry: Option<&str>) -> Result<()> 
         installed_at: String::new(),
     };
     plugins.save(&record)?;
+    sync_columns(home, &manifest)?;
     println!("Installed {} {}.", record.name, record.version);
     for permission in manifest.permissions() {
         println!("    wants to {}", permission.describe());
@@ -199,13 +200,14 @@ pub fn install_from_registry(home: &Home, registry: &registry::Registry, name: &
     plugins.save(&PluginRecord {
         name: manifest.name.clone(),
         version: manifest.version.clone(),
-        manifest,
+        manifest: manifest.clone(),
         source: entry.url.clone(),
         publisher_key: entry.publisher_key.clone(),
         trusted,
         enabled: true,
         installed_at: String::new(),
     })?;
+    sync_columns(home, &manifest)?;
     println!("Installed {} {}.", entry.name, entry.version);
     if first_time {
         println!(
@@ -224,18 +226,57 @@ fn manifest_url(entry: &registry::Entry) -> String {
     }
 }
 
+/// Turns on the columns a plugin brought, and turns off the ones it no longer has.
+fn sync_columns(home: &Home, manifest: &PluginManifest) -> Result<()> {
+    let store = home.store()?;
+    let wanted: Vec<String> = manifest
+        .craft_core
+        .capabilities
+        .iter()
+        .filter(|c| **c == Capability::Column)
+        .map(|_| column_name(&manifest.name))
+        .collect();
+    for column in wanted {
+        store.set_plugin_column(&column, true)?;
+    }
+    Ok(())
+}
+
+/// The column a plugin brings. The plugin's name keeps two plugins' columns apart.
+fn column_name(plugin: &str) -> String {
+    format!("{plugin}.column")
+}
+
+/// The titles of the columns the plugins brought, by the column's name. A plugin names its
+/// column in its manifest, so the board shows "In review" rather than the column's own name.
+pub fn column_titles(store: &Store) -> std::collections::BTreeMap<String, String> {
+    let mut titles = std::collections::BTreeMap::new();
+    let Ok(plugins) = store.plugins().list() else { return titles };
+    for plugin in plugins {
+        let column = column_name(&plugin.name);
+        let Some(title) = plugin.manifest.craft_core.column_title.as_ref() else { continue };
+        titles.insert(column, title.clone());
+    }
+    titles
+}
+
 /// Removes a plugin, its files, and the values the user gave it.
 pub fn remove(home: &Home, name: &str) -> Result<()> {
     let store = home.store()?;
     let plugins = store.plugins();
-    if !plugins.remove(name)? {
+    let Some(record) = plugins.get(name)? else {
         anyhow::bail!("no plugin named {name:?} is installed");
-    }
+    };
+    // Its column goes with it, but only when no task sits in it.
+    let column = column_name(name);
+    store.set_plugin_column(&column, false)?;
+    plugins.remove(name)?;
     // Its files go too: a module left behind would only take space.
     let dir = home.plugin_dir(name);
     if dir.exists() {
         let _ = std::fs::remove_dir_all(&dir);
     }
+    let _ = record;
     println!("Removed {name}.");
     Ok(())
 }
@@ -375,6 +416,10 @@ pub struct CraftCore {
     pub transport: Transport,
     /// The module to run, or the address of the server.
     pub entry: String,
+    /// The title of the column this plugin adds, when it adds one. The board shows this
+    /// instead of the column's own name.
+    #[serde(default)]
+    pub column_title: Option<String>,
     /// Arguments for the module, if it takes any.
     #[serde(default)]
     pub args: Vec<String>,
@@ -689,7 +734,54 @@ mod tests {
         assert_eq!(plugins.config("two", "token").unwrap().as_deref(), Some("second"));
     }
 
-    /// A plugin's tools carry its name, so two plugins never answer for each other.
+    /// A plugin that brings a column adds it to the board, and takes it away again.
+    #[test]
+    fn a_plugin_that_brings_a_column_adds_it_and_takes_it_away() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = Home::open(tmp.path().join("home").to_path_buf()).unwrap();
+        home.store().unwrap().migrate().unwrap();
+
+        let manifest = manifest(
+            r#"{
+              "manifest_version": "0.3",
+              "name": "review2",
+              "version": "1.0.0",
+              "craft_core": {
+                "capabilities": ["column"],
+                "permissions": ["board:write"],
+                "transport": "wasm",
+                "entry": "p.wasm",
+                "column_title": "In review"
+              }
+            }"#,
+        );
+        let store = home.store().unwrap();
+        store
+            .plugins()
+            .save(&PluginRecord {
+                name: manifest.name.clone(),
+                version: manifest.version.clone(),
+                manifest: manifest.clone(),
+                source: "https://a.test/plugin.json".into(),
+                publisher_key: String::new(),
+                trusted: false,
+                enabled: true,
+                installed_at: String::new(),
+            })
+            .unwrap();
+        sync_columns(&home, &manifest).unwrap();
+
+        let statuses = store.all_statuses().unwrap();
+        assert!(statuses.contains(&"review2.column".to_string()), "{statuses:?}");
+        // The board shows the title the plugin gave the column.
+        let titles = column_titles(&store);
+        assert_eq!(titles.get("review2.column").map(String::as_str), Some("In review"));
+
+        // Taking the plugin away takes the column with it.
+        let column = "review2.column";
+        store.set_plugin_column(column, false).unwrap();
+        assert!(!store.all_statuses().unwrap().contains(&column.to_string()));
+    }
     #[test]
     fn a_plugins_tools_are_told_apart_by_its_name() {
         let tool: rmcp::model::Tool = serde_json::from_value(serde_json::json!({

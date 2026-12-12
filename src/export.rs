@@ -120,7 +120,7 @@ fn collect(store: &Store, only: Option<&str>, images: &Path) -> Result<Board> {
         }
         out.push(ProjectOut { project, tasks });
     }
-    Ok(Board { exported_at: store.now()?, statuses: store.statuses().to_vec(), projects: out })
+    Ok(Board { exported_at: store.now()?, statuses: store.all_statuses()?, projects: out })
 }
 
 fn markdown(board: &Board) -> String {

@@ -648,6 +648,9 @@ struct Board {
     hidden_properties: Vec<String>,
     projects: Vec<store::Project>,
     statuses: Vec<String>,
+    /// The title of each column a plugin brought, by the column's name. A column without one
+    /// shows its own name.
+    column_titles: std::collections::BTreeMap<String, String>,
     tasks: Vec<store::Task>,
     version: &'static str,
 }
@@ -672,7 +675,8 @@ async fn board(State(home): Shared, Query(q): Query<BoardQuery>) -> Response {
             events_kept: s.events_kept()?,
             hidden_properties: s.hidden_properties()?,
             projects: s.list_projects()?,
-            statuses: s.statuses().to_vec(),
+            statuses: s.all_statuses()?,
+            column_titles: crate::plugin::column_titles(s),
             tasks,
             version: update::CURRENT,
         })

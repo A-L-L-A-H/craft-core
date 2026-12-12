@@ -781,9 +781,11 @@ function renderColumns() {
     state.layout = layout;
     columns.replaceChildren(...statuses.map((status) => {
       const collapsible = ["backlog", "done", "closed"].includes(status);
+      // A plugin's column shows the title the plugin gave it.
+      const title = state.board.column_titles?.[status] || status;
       const col = el("section", { class: "column", "data-status": status },
         el("h2", {},
-          statusIcon(status), tr(status),
+          statusIcon(status), title,
           el("span", { class: "count" }),
           // Starts a task in this column, so an idea for later goes straight to backlog. A new task is never finished.
           status === "done" || status === "closed" ? null : el("button", { class: "add", title: tr("New task"), "aria-label": tr("New task"), onclick: () => newTask(status) }, icon("plus")),

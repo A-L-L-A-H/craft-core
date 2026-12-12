@@ -418,8 +418,50 @@ impl Store {
         Ok(Self { conn, statuses, _lock: lock })
     }
 
+    /// The columns a plugin brought, in the order they were added. A column lives in `meta`
+    /// under `column:<name>`, so it survives a restart and travels with the board. A column
+    /// that was turned off is not a column any more.
+    pub fn plugin_columns(&self) -> Result<Vec<String>> {
+        let mut stmt =
+            self.conn.prepare("SELECT key FROM meta WHERE key LIKE 'column:%' AND value = '1' ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?.trim_start_matches("column:").to_string());
+        }
+        Ok(out)
+    }
+
+    /// Turns a plugin's column on or off. A column with tasks in it cannot be turned off,
+    /// the same as the board's own columns.
+    pub fn set_plugin_column(&self, column: &str, on: bool) -> Result<()> {
+        let key = format!("column:{column}");
+        self.write(|c| {
+            let left: i64 = c.query_row("SELECT count(*) FROM tasks WHERE status = ?1", [column], |r| r.get(0))?;
+            if !on && left > 0 {
+                return Err(Error::Invalid(format!("move the {left} {} out of {column} first", tasks(left))));
+            }
+            c.execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![key, if on { "1" } else { "0" }],
+            )?;
+            // Other open boards redraw their columns.
+            c.execute("UPDATE meta SET value = value + 1 WHERE key = 'changes'", [])?;
+            Ok(())
+        })
+    }
+
     pub fn statuses(&self) -> &[String] {
         &self.statuses
+    }
+
+    /// The columns the board shows, the board's own and the ones plugins brought. The plugin's
+    /// columns are read each time, so a plugin that was installed while the board was running
+    /// shows up without a restart.
+    pub fn all_statuses(&self) -> Result<Vec<String>> {
+        let mut out = self.statuses.clone();
+        out.extend(self.plugin_columns()?);
+        Ok(out)
     }
 
     /// Turns `BACKLOG` or `CLOSED` on or off.
@@ -1135,10 +1177,11 @@ impl Store {
     }
 
     pub fn check_status(&self, status: &str) -> Result<()> {
-        if self.statuses().iter().any(|s| s == status) {
+        let statuses = self.all_statuses()?;
+        if statuses.iter().any(|s| s == status) {
             Ok(())
         } else {
-            Err(Error::Invalid(format!("unknown status {status:?}; use one of: {}", self.statuses().join(", "))))
+            Err(Error::Invalid(format!("unknown status {status:?}; use one of: {}", statuses.join(", "))))
         }
     }
 
