@@ -146,10 +146,19 @@ enum ServiceAction {
 enum PluginAction {
     /// List the installed plugins
     List,
-    /// Install a plugin from a file or an address
+    /// Install a plugin from a file, or from the marketplace by name
     Install {
-        /// The plugin's file, or the address of an MCP server
+        /// The plugin's file, or its name in the marketplace
         source: String,
+        /// The marketplace to look in, instead of the default one
+        #[arg(long, value_name = "URL")]
+        registry: Option<String>,
+    },
+    /// Show what the marketplace has
+    Search {
+        /// The marketplace to look in, instead of the default one
+        #[arg(long, value_name = "URL")]
+        registry: Option<String>,
     },
     /// Remove a plugin
     Remove {
@@ -245,7 +254,10 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Command::Service { action: ServiceAction::Install }) => service::install(&home),
         Some(Command::Service { action: ServiceAction::Uninstall }) => service::uninstall(),
         Some(Command::Plugin { action: PluginAction::List }) => plugin::list(&home),
-        Some(Command::Plugin { action: PluginAction::Install { source } }) => plugin::install(&home, &source),
+        Some(Command::Plugin { action: PluginAction::Install { source, registry } }) => {
+            plugin::install(&home, &source, registry.as_deref())
+        }
+        Some(Command::Plugin { action: PluginAction::Search { registry } }) => plugin::search(registry.as_deref()),
         Some(Command::Plugin { action: PluginAction::Remove { name } }) => plugin::remove(&home, &name),
         Some(Command::Plugin { action: PluginAction::Trust { name, reset } }) => plugin::trust(&home, &name, reset),
         Some(Command::Update) => unreachable!("handled above"),

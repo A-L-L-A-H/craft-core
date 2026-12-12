@@ -846,7 +846,7 @@ struct InstallPlugin {
 
 /// Installs a plugin from a folder or a file on this computer.
 async fn install_plugin(State(home): Shared, Json(r): Json<InstallPlugin>) -> Response {
-    match crate::plugin::install(&home, &r.source) {
+    match crate::plugin::install(&home, &r.source, None) {
         Ok(()) => Json(json!({})).into_response(),
         Err(e) => fail(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }

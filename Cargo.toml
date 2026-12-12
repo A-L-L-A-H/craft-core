@@ -37,11 +37,16 @@ p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 # Already built for rmcp: the VAPID key's randomness and its base64url.
 getrandom = "0.4.3"
 base64 = "0.23.1"
+# The marketplace checks a plugin's digest, and the signature is over that digest.
+sha2 = "0.11.1"
 
 [dev-dependencies]
 # Already built for rmcp; the CSP test hashes the board's inline script with it.
 sha2 = "0.11.1"
 tempfile = "3.27.0"
+# The registry test signs a plugin with a key made for that test.
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "arithmetic", "std"] }
+
 
 # Small and fast: opt-level "s" measured 30% smaller than 3 at the same speed,
 # while "z" was smaller still but twice as slow to render a large board.

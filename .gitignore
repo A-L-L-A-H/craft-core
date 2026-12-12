@@ -7,3 +7,6 @@
 # The plugin template's own build.
 templates/plugin-hello/target
 templates/plugin-hello/dist
+
+# The marketplace's modules are put there by the publish script, not kept in the repo.
+registry/artifacts

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::home::Home;
 use crate::store::{self, Store};
 
+pub mod registry;
 pub mod runtime;
 
 /// Starts every plugin that is installed and turned on, and hands them to the board.
@@ -75,11 +76,19 @@ pub fn list(home: &Home) -> Result<()> {
     Ok(())
 }
 
-/// Installs a plugin from a file on this computer or an address somewhere else.
+/// Installs a plugin from a file on this computer, or from the marketplace by name.
 ///
 /// A plugin is a folder or a manifest with its module beside it. The module is copied into the
 /// board's own folder, so the plugin keeps working wherever the board's data folder goes.
-pub fn install(home: &Home, source: &str) -> Result<()> {
+pub fn install(home: &Home, source: &str, registry: Option<&str>) -> Result<()> {
+    // A path on this computer, or a name in the marketplace.
+    let looks_like_a_path =
+        source.starts_with('/') || source.starts_with('.') || source.starts_with('~') || Path::new(source).exists();
+    if !looks_like_a_path {
+        let (registry, _) = registry_list(registry_url(registry))?;
+        return install_from_registry(home, &registry, source);
+    }
+
     let path = Path::new(source);
     let manifest_path = if path.is_dir() { path.join("plugin.json") } else { path.to_path_buf() };
     let manifest = read_manifest(&manifest_path.to_string_lossy())?;
@@ -117,6 +126,102 @@ pub fn install(home: &Home, source: &str) -> Result<()> {
         println!("    wants to {}", permission.describe());
     }
     Ok(())
+}
+
+/// The marketplace the board looks in when the user names none.
+pub const REGISTRY: &str = "https://A-L-L-A-H.github.io/craft-core/registry/index.json";
+
+/// The marketplace to use: the one the user names, or the default.
+fn registry_url(registry: Option<&str>) -> &str {
+    registry.unwrap_or(REGISTRY)
+}
+
+/// Shows what the marketplace has.
+pub fn search(registry: Option<&str>) -> Result<()> {
+    let (_, plugins) = registry_list(registry_url(registry))?;
+    if plugins.is_empty() {
+        println!("The marketplace has no plugins yet.");
+        return Ok(());
+    }
+    for plugin in plugins {
+        println!("{} {} — {}", plugin.name, plugin.version, plugin.description);
+    }
+    Ok(())
+}
+
+/// Installs a plugin the registry lists.
+///
+/// The module is checked against the digest and the publisher's signature before it is kept, and
+/// the publisher's key is pinned the first time it is seen. A publisher whose key changed is
+/// refused until the user says otherwise, so a broken registry cannot swap a plugin for another.
+pub fn install_from_registry(home: &Home, registry: &registry::Registry, name: &str) -> Result<()> {
+    let entry = registry.find(name).ok_or_else(|| anyhow::anyhow!("the registry has no plugin named {name:?}"))?;
+    // The publisher's key is pinned the first time the board sees it. A publisher whose key
+    // changed is refused before anything is downloaded, so the board never runs what a changed
+    // key would bring.
+    let store = home.store()?;
+    let plugins = store.plugins();
+    let known = plugins.get(&entry.name)?;
+    if let Some(known) = known.as_ref()
+        && !known.publisher_key.is_empty()
+        && known.publisher_key != entry.publisher_key
+        && !known.trusted
+    {
+        anyhow::bail!(
+            "{}'s publisher changed its key; run `craft-core plugin trust {} --reset` to trust it again",
+            entry.name,
+            entry.name
+        );
+    }
+    let first_time = known.is_none();
+    let trusted = known.map(|k| k.trusted).unwrap_or(false);
+
+    let bytes = fetch_bytes(&entry.url)?;
+    if registry::digest(&bytes) != entry.digest {
+        anyhow::bail!("{} does not match the digest the registry gives", entry.name);
+    }
+    registry::verify(entry, &bytes)?;
+
+    // The manifest is beside the module, or the registry points at one.
+    let manifest_text = fetch_bytes(&manifest_url(entry))?;
+    let manifest =
+        PluginManifest::parse(&String::from_utf8_lossy(&manifest_text)).map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    let dir = home.plugin_dir(&manifest.name);
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    let module = dir.join(&manifest.craft_core.entry);
+    std::fs::write(&module, &bytes).with_context(|| format!("cannot write {}", module.display()))?;
+    let manifest_json =
+        serde_json::to_string_pretty(&manifest).map_err(|e| anyhow::anyhow!("this manifest cannot be saved: {e}"))?;
+    std::fs::write(dir.join("plugin.json"), manifest_json)
+        .with_context(|| format!("cannot write the manifest of {}", manifest.name))?;
+
+    plugins.save(&PluginRecord {
+        name: manifest.name.clone(),
+        version: manifest.version.clone(),
+        manifest,
+        source: entry.url.clone(),
+        publisher_key: entry.publisher_key.clone(),
+        trusted,
+        enabled: true,
+        installed_at: String::new(),
+    })?;
+    println!("Installed {} {}.", entry.name, entry.version);
+    if first_time {
+        println!(
+            "    Its publisher's key is new, so the board pins it. Run `craft-core plugin trust {}` to trust it.",
+            entry.name
+        );
+    }
+    Ok(())
+}
+
+/// Where the manifest of a registry entry is: beside the module.
+fn manifest_url(entry: &registry::Entry) -> String {
+    match entry.url.rsplit_once('/') {
+        Some((before, _)) => format!("{before}/plugin.json"),
+        None => "plugin.json".to_string(),
+    }
 }
 
 /// Removes a plugin, its files, and the values the user gave it.
@@ -169,6 +274,11 @@ fn read_manifest(source: &str) -> Result<PluginManifest> {
 /// Fetches a file over HTTP. The board has no HTTP client of its own, so it uses curl, which
 /// the updater already needs.
 fn fetch(url: &str) -> Result<String> {
+    Ok(String::from_utf8_lossy(&fetch_bytes(url)?).into_owned())
+}
+
+/// Fetches a file over HTTP, as bytes.
+fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
     let out = std::process::Command::new("curl")
         .args(["-fsSL", "--max-time", "30", url])
         .output()
@@ -176,7 +286,14 @@ fn fetch(url: &str) -> Result<String> {
     if !out.status.success() {
         anyhow::bail!("cannot fetch {url}: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(out.stdout)
+}
+
+/// The registry the board looks in, and the plugins it lists.
+pub fn registry_list(url: &str) -> Result<(registry::Registry, Vec<registry::Entry>)> {
+    let registry = registry::Registry::parse(&fetch(url)?)?;
+    let plugins = registry.plugins.clone();
+    Ok((registry, plugins))
 }
 
 /// What a plugin adds to the board.
@@ -585,5 +702,74 @@ mod tests {
         assert_eq!(tools[0].0, "hello__greet");
         // The tool keeps its own name, so the plugin can find it again.
         assert_eq!(tools[0].1.name, "greet");
+    }
+
+    /// A plugin from a marketplace is checked before it is kept, and a publisher whose key
+    /// changed is refused.
+    #[test]
+    fn a_plugin_from_a_marketplace_is_checked_before_it_is_kept() {
+        use base64::Engine;
+        use p256::ecdsa::signature::hazmat::PrehashSigner;
+        use p256::ecdsa::{Signature, SigningKey};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let home = Home::open(tmp.path().join("home").to_path_buf()).unwrap();
+        home.store().unwrap().migrate().unwrap();
+
+        // A publisher's key, and the signature it makes over the module's digest.
+        let key = SigningKey::from_bytes(&[5u8; 32].into()).unwrap();
+        let module = b"a module";
+        use sha2::Digest;
+        let digest = sha2::Sha256::digest(module);
+        let signature: Signature = key.sign_prehash(&digest).unwrap();
+        let public = key.verifying_key().to_sec1_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
+
+        let folder = tmp.path().join("published");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("hello.wasm"), module).unwrap();
+        std::fs::write(
+            folder.join("plugin.json"),
+            r#"{
+              "manifest_version": "0.3",
+              "name": "hello",
+              "version": "1.0.0",
+              "description": "A plugin that says hello.",
+              "craft_core": {
+                "capabilities": ["tool"],
+                "permissions": [],
+                "transport": "wasm",
+                "entry": "hello.wasm"
+              }
+            }"#,
+        )
+        .unwrap();
+
+        let entry = registry::Entry {
+            name: "hello".into(),
+            version: "1.0.0".into(),
+            description: "A plugin that says hello.".into(),
+            url: format!("file://{}/hello.wasm", folder.display()),
+            digest: registry::digest(module),
+            publisher_key: public.clone(),
+            signature: base64::engine::general_purpose::STANDARD.encode(signature.to_bytes()),
+        };
+        let registry = registry::Registry { plugins: vec![entry.clone()] };
+
+        install_from_registry(&home, &registry, "hello").unwrap();
+        let plugins = home.store().unwrap().plugins().list().unwrap();
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].name, "hello");
+        assert_eq!(plugins[0].publisher_key, public);
+        // The publisher is new, so the board waits for the user to trust it.
+        assert!(!plugins[0].trusted);
+        assert!(home.plugin_dir("hello").join("hello.wasm").exists());
+
+        // A publisher whose key changed is refused, until the user says otherwise.
+        let other = SigningKey::from_bytes(&[6u8; 32].into()).unwrap();
+        let mut changed = entry.clone();
+        changed.publisher_key = other.verifying_key().to_sec1_bytes().iter().map(|b| format!("{b:02x}")).collect();
+        let changed = registry::Registry { plugins: vec![changed] };
+        let err = install_from_registry(&home, &changed, "hello").unwrap_err().to_string();
+        assert!(err.contains("changed its key"), "{err}");
     }
 }
