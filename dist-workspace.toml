@@ -35,7 +35,8 @@ github-attestations-phase = "host"
 global-artifacts-jobs = ["./release-smoke-linux-x64"]
 github-custom-job-permissions = { release-smoke-linux-x64 = { contents = "read" } }
 # Also publish each release to crates.io, for `cargo install craft-core`
-publish-jobs = ["./publish-crates"]
+# The name craft-core belongs to another crate on crates.io, so this release is not published there.
+#publish-jobs = ["./publish-crates"]
 
 # Build on the newest runners: Ubuntu 26.04 LTS, macOS 26 and Windows Server 2025. dist's defaults,
 # Ubuntu 22.04 and macOS 14, are deprecated on GitHub.
