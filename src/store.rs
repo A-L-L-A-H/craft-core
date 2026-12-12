@@ -148,6 +148,24 @@ const MIGRATIONS: &[&str] = &[
      WHEN new.status <> 'doing' AND new.taken_by IS NOT NULL BEGIN
          UPDATE tasks SET taken_by = NULL WHERE id = new.id;
      END;",
+    // The plugins the board has, and the values the user gave them. The manifest is kept as the
+    // plugin wrote it, so a board can show what a plugin asked for without the plugin running.
+    "CREATE TABLE plugins (
+         name         TEXT PRIMARY KEY,
+         version      TEXT NOT NULL,
+         manifest     TEXT NOT NULL,
+         source       TEXT NOT NULL,
+         publisher_key TEXT NOT NULL DEFAULT '',
+         trusted      INTEGER NOT NULL DEFAULT 0,
+         enabled      INTEGER NOT NULL DEFAULT 1,
+         installed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+     );
+     CREATE TABLE plugin_config (
+         name  TEXT NOT NULL,
+         key   TEXT NOT NULL,
+         value TEXT NOT NULL,
+         PRIMARY KEY (name, key)
+     );",
 ];
 
 const PROJECT_COLORS: &[&str] = &["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
@@ -489,7 +507,8 @@ impl Store {
                     return Ok(());
                 }
                 return Err(Error::Invalid(
-                    "this board was saved by a newer version of CraftCore; update this one with `craft-core update`".into(),
+                    "this board was saved by a newer version of CraftCore; update this one with `craft-core update`"
+                        .into(),
                 ));
             }
             for sql in &MIGRATIONS[version..] {
@@ -538,6 +557,76 @@ impl Store {
     #[cfg(test)]
     pub fn conn_for_tests(&self) -> &Connection {
         &self.conn
+    }
+
+    /// The connection, for the few places that read without the store's own helpers.
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// The plugins the board has, and the values the user gave them.
+    pub fn plugins(&self) -> crate::plugin::Plugins<'_> {
+        crate::plugin::Plugins::new(self)
+    }
+
+    /// Adds a plugin, or replaces the one with the same name. The plugin's own record carries
+    /// the fields, so this stays a thin wrapper.
+    pub fn write_plugin(&self, record: &crate::plugin::PluginRecord) -> Result<()> {
+        let manifest = serde_json::to_string(&record.manifest)
+            .map_err(|e| Error::Invalid(format!("this manifest cannot be saved: {e}")))?;
+        self.write(|c| {
+            c.execute(
+                "INSERT INTO plugins (name, version, manifest, source, publisher_key, trusted, enabled, installed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(name) DO UPDATE SET
+                     version = excluded.version, manifest = excluded.manifest, source = excluded.source,
+                     publisher_key = excluded.publisher_key, trusted = excluded.trusted,
+                     enabled = excluded.enabled, installed_at = excluded.installed_at",
+                rusqlite::params![
+                    record.name,
+                    record.version,
+                    manifest,
+                    record.source,
+                    record.publisher_key,
+                    record.trusted,
+                    record.enabled,
+                    rusqlite::types::Value::Text(c.query_row(&format!("SELECT {NOW}"), [], |r| r.get(0))?)
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Forgets a plugin and the values the user gave it. False when there was none.
+    pub fn remove_plugin(&self, name: &str) -> Result<bool> {
+        self.write(|c| {
+            let gone = c.execute("DELETE FROM plugins WHERE name = ?1", [name])?;
+            c.execute("DELETE FROM plugin_config WHERE name = ?1", [name])?;
+            Ok(gone > 0)
+        })
+    }
+
+    /// The value the user gave for a plugin's setting. Used when the board starts a plugin and
+    /// hands it the values it needs.
+    #[allow(dead_code)]
+    pub fn plugin_config(&self, name: &str, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM plugin_config WHERE name = ?1 AND key = ?2", [name, key], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// Saves the value the user gave for a plugin's setting.
+    #[allow(dead_code)]
+    pub fn set_plugin_config(&self, name: &str, key: &str, value: &str) -> Result<()> {
+        self.write(|c| {
+            c.execute(
+                "INSERT INTO plugin_config (name, key, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(name, key) DO UPDATE SET value = excluded.value",
+                [name, key, value],
+            )?;
+            Ok(())
+        })
     }
 
     /// The id of the newest event, 0 when there is none.
@@ -1550,7 +1639,11 @@ pub fn valid_image_file(file: &str) -> bool {
 }
 
 fn check_image(file: &str) -> Result<()> {
-    if valid_image_file(file) { Ok(()) } else { Err(Error::Invalid(format!("{file:?} is not an image CraftCore saved"))) }
+    if valid_image_file(file) {
+        Ok(())
+    } else {
+        Err(Error::Invalid(format!("{file:?} is not an image CraftCore saved")))
+    }
 }
 
 fn valid_slug(s: &str) -> bool {

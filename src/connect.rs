@@ -198,8 +198,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fake(tmp.path(), "claude", "");
         let (report, _) = connect_to(tmp.path());
-        assert_eq!(calls(tmp.path(), "claude"), ["mcp add craft-core --scope user -- /opt/craft-core/bin/craft-core mcp"]);
-        assert!(report.contains("craft-core is not on your PATH, so agents start it as /opt/craft-core/bin/craft-core."), "{report}");
+        assert_eq!(
+            calls(tmp.path(), "claude"),
+            ["mcp add craft-core --scope user -- /opt/craft-core/bin/craft-core mcp"]
+        );
+        assert!(
+            report.contains("craft-core is not on your PATH, so agents start it as /opt/craft-core/bin/craft-core."),
+            "{report}"
+        );
         assert!(report.contains("run `/opt/craft-core/bin/craft-core mcp`"), "{report}");
     }
 

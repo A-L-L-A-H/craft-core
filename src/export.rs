@@ -83,7 +83,9 @@ impl TaskOut {
 
 pub fn export(home: &Home, format: Format, project: Option<&str>, output: Option<&Path>) -> Result<()> {
     if let Net::Joined(host) = Net::load(home) {
-        bail!("This computer uses the board at {host}: run craft-core export on that computer, or craft-core leave first.");
+        bail!(
+            "This computer uses the board at {host}: run craft-core export on that computer, or craft-core leave first."
+        );
     }
     let store = home.store()?;
     let board = collect(&store, project, &home.images())?;

@@ -18,7 +18,9 @@ pub fn install(home: &Home) -> Result<()> {
     } else if cfg!(windows) {
         install_task(home, &exe)
     } else {
-        bail!("craft-core service supports macOS, Linux and Windows; start `craft-core --no-open` with your own service manager")
+        bail!(
+            "craft-core service supports macOS, Linux and Windows; start `craft-core --no-open` with your own service manager"
+        )
     }
 }
 
@@ -298,7 +300,11 @@ mod tests {
     fn plist_is_valid() {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("agent.plist");
-        let text = plist(Path::new("/usr/local/bin/craft-core"), Path::new("/Users/a & b/craft-core"), Path::new("/tmp/k.log"));
+        let text = plist(
+            Path::new("/usr/local/bin/craft-core"),
+            Path::new("/Users/a & b/craft-core"),
+            Path::new("/tmp/k.log"),
+        );
         std::fs::write(&file, &text).unwrap();
         let lint = Command::new("plutil").arg("-lint").arg(&file).output().unwrap();
         assert!(lint.status.success(), "{}", String::from_utf8_lossy(&lint.stdout));
@@ -309,7 +315,9 @@ mod tests {
     fn unit_quotes_paths() {
         let text = unit(Path::new("/home/pi/.cargo/bin/craft-core"), Path::new("/home/pi/my \"craft-core\" 100%"));
         assert!(
-            text.contains(r#"ExecStart="/home/pi/.cargo/bin/craft-core" --no-open --home "/home/pi/my \"craft-core\" 100%%""#),
+            text.contains(
+                r#"ExecStart="/home/pi/.cargo/bin/craft-core" --no-open --home "/home/pi/my \"craft-core\" 100%%""#
+            ),
             "{text}"
         );
         assert!(text.contains("WantedBy=default.target"));
@@ -317,7 +325,11 @@ mod tests {
 
     #[test]
     fn task_quotes_paths() {
-        let text = task(Path::new(r"C:\Users\a&b\.cargo\bin\craft-core.exe"), Path::new(r"C:\Users\a&b\craft-core"), r"pc\a&b");
+        let text = task(
+            Path::new(r"C:\Users\a&b\.cargo\bin\craft-core.exe"),
+            Path::new(r"C:\Users\a&b\craft-core"),
+            r"pc\a&b",
+        );
         assert!(
             text.contains(
                 r"<Arguments>--headless &quot;C:\Users\a&amp;b\.cargo\bin\craft-core.exe&quot; --no-open --home &quot;C:\Users\a&amp;b\craft-core&quot;</Arguments>"

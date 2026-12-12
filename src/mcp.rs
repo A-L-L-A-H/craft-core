@@ -67,7 +67,8 @@ async fn add_at(home: Home, folder: PathBuf, args: CreateTaskArgs) -> Result<Str
     let ctx = Ctx::at(home, folder.clone());
     // As for an agent's call: a computer that joined a shared board adds the task there.
     if let Net::Joined(host) = Net::load(&ctx.home) {
-        let client = ClientConfig::new(Default::default(), Implementation::new("craft-core", env!("CARGO_PKG_VERSION")));
+        let client =
+            ClientConfig::new(Default::default(), Implementation::new("craft-core", env!("CARGO_PKG_VERSION")));
         let CreateTaskArgs { title, description, project, tags, status, human, priority, waits_on } = args;
         let texts = [
             ("title", Some(title)),

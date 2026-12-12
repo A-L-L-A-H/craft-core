@@ -2,6 +2,7 @@ mod connect;
 mod export;
 mod home;
 mod mcp;
+mod plugin;
 mod push;
 mod service;
 mod share;
@@ -120,6 +121,11 @@ enum Command {
         #[command(subcommand)]
         action: ServiceAction,
     },
+    /// Manage the plugins that add to the board
+    Plugin {
+        #[command(subcommand)]
+        action: PluginAction,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -134,6 +140,30 @@ enum ServiceAction {
     Install,
     /// Stop and remove that service
     Uninstall,
+}
+
+#[derive(Subcommand)]
+enum PluginAction {
+    /// List the installed plugins
+    List,
+    /// Install a plugin from a file or an address
+    Install {
+        /// The plugin's file, or the address of an MCP server
+        source: String,
+    },
+    /// Remove a plugin
+    Remove {
+        /// The plugin's name
+        name: String,
+    },
+    /// Trust a plugin's publisher, or trust it again after its key changed
+    Trust {
+        /// The plugin's name
+        name: String,
+        /// Trust the key it has now, even though it changed
+        #[arg(long)]
+        reset: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -214,6 +244,10 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Command::Leave) => network(home, Some(share::Change::Leave), !cli.no_open).await,
         Some(Command::Service { action: ServiceAction::Install }) => service::install(&home),
         Some(Command::Service { action: ServiceAction::Uninstall }) => service::uninstall(),
+        Some(Command::Plugin { action: PluginAction::List }) => plugin::list(&home),
+        Some(Command::Plugin { action: PluginAction::Install { source } }) => plugin::install(&home, &source),
+        Some(Command::Plugin { action: PluginAction::Remove { name } }) => plugin::remove(&home, &name),
+        Some(Command::Plugin { action: PluginAction::Trust { name, reset } }) => plugin::trust(&home, &name, reset),
         Some(Command::Update) => unreachable!("handled above"),
     }
 }

@@ -45,6 +45,8 @@ craft-core.db-shm
 # Local to this machine.
 craft-core.lock
 *.bak
+# Plugins run on this computer, so they are not carried to the others.
+plugins/
 # macOS metadata (AppleDouble files appear on exFAT drives).
 ._*
 .DS_Store
@@ -171,7 +173,9 @@ impl Home {
                     std::thread::sleep(Duration::from_millis(25))
                 }
                 Err(TryLockError::WouldBlock) => {
-                    return Err(store::Error::Busy("craft-core sync is updating the board; try again in a moment".into()));
+                    return Err(store::Error::Busy(
+                        "craft-core sync is updating the board; try again in a moment".into(),
+                    ));
                 }
                 Err(TryLockError::Error(e)) if unsupported(&e) => {
                     static WARN: std::sync::Once = std::sync::Once::new();
@@ -201,6 +205,19 @@ impl Home {
 
     pub fn images(&self) -> PathBuf {
         self.dir.join("images")
+    }
+
+    /// Where the plugins live: their manifests, their modules, and the values the user gave them.
+    /// Local to this computer, so `craft-core sync` leaves it out.
+    #[allow(dead_code)]
+    pub fn plugins(&self) -> PathBuf {
+        self.dir.join("plugins")
+    }
+
+    /// Where one plugin's files live.
+    #[allow(dead_code)]
+    pub fn plugin_dir(&self, name: &str) -> PathBuf {
+        self.plugins().join(name)
     }
 
     /// The same image can be attached in several places, and is stored once.

@@ -503,7 +503,8 @@ mod tests {
         let has = |pair: [&str; 2]| args.windows(2).any(|w| w[0] == pair[0] && w[1] == pair[1]);
         assert!(args.contains(&"-g".to_string()), "{args:?}");
         assert!(has(["--proto", "=https"]) && has(["--data-binary", ""]));
-        for header in ["TTL: 86400", "Urgency: high", "Topic: craft-core", "Content-Type:", "Authorization: vapid t=x, k=y"]
+        for header in
+            ["TTL: 86400", "Urgency: high", "Topic: craft-core", "Content-Type:", "Authorization: vapid t=x, k=y"]
         {
             assert!(has(["-H", header]), "{header}");
         }

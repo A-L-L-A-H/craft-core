@@ -218,10 +218,7 @@ fn router(home: Home, guard: Arc<Guard>, shutdown: CancellationToken, push: Arc<
         .route("/", get(|| async { Html(INDEX) }))
         .route("/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], APP_JS) }))
         .route("/sw.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], SW_JS) }))
-        .route(
-            "/i18n/id.js",
-            get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], ID_JS) }),
-        )
+        .route("/i18n/id.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], ID_JS) }))
         .route("/logo.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], LOGO) }))
         .route("/icon.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], ICON) }))
         .route("/changelog.md", get(|| async { ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8")], CHANGELOG) }))
@@ -1207,11 +1204,8 @@ mod tests {
     /// falls back to the English original, which reads as a bug on an Indonesian board.
     #[test]
     fn the_indonesian_dictionary_covers_every_translated_string() {
-        let keys: Vec<&str> = ID_JS
-            .lines()
-            .filter_map(|l| l.trim().strip_prefix('"'))
-            .filter_map(|l| l.split('"').next())
-            .collect();
+        let keys: Vec<&str> =
+            ID_JS.lines().filter_map(|l| l.trim().strip_prefix('"')).filter_map(|l| l.split('"').next()).collect();
         assert!(keys.len() > 200, "the dictionary should hold the board's strings, found {}", keys.len());
 
         // Every literal the board asks to translate, and every label the page carries.
@@ -1252,10 +1246,7 @@ mod tests {
                 continue;
             }
             let key = want.replace("\\\"", "\"");
-            assert!(
-                keys.contains(&key.as_str()),
-                "the Indonesian dictionary is missing {key:?}"
-            );
+            assert!(keys.contains(&key.as_str()), "the Indonesian dictionary is missing {key:?}");
         }
     }
 

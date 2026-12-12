@@ -368,7 +368,16 @@ mod tests {
         git(&["fetch", "--quiet"]);
         git(&["add", "--all", "--", ".", ":(exclude)network"]);
         if !git_ok(dir, false, &["diff", "--cached", "--quiet"]) {
-            git(&["-c", "user.name=CraftCore", "-c", "user.email=craft-core@localhost", "commit", "--quiet", "-m", "older"]);
+            git(&[
+                "-c",
+                "user.name=CraftCore",
+                "-c",
+                "user.email=craft-core@localhost",
+                "commit",
+                "--quiet",
+                "-m",
+                "older",
+            ]);
         }
         if git_ok(dir, false, &["rev-parse", "--verify", "--quiet", "@{upstream}"]) {
             git(&["merge", "--quiet", "--ff-only", "@{upstream}"]);

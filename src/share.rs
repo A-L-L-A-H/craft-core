@@ -105,7 +105,9 @@ pub async fn change(home: &Home, change: Change) -> Result<Net, String> {
 fn address(host: &str) -> Result<String, String> {
     let host = host.trim().trim_start_matches("http://").trim_end_matches('/');
     if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c)) {
-        return Err(format!("{host:?} isn't an address: pass the one `craft-core share on` printed, like 192.168.0.12."));
+        return Err(format!(
+            "{host:?} isn't an address: pass the one `craft-core share on` printed, like 192.168.0.12."
+        ));
     }
     let full = match host.parse::<IpAddr>() {
         Ok(ip) => SocketAddr::new(ip, DEFAULT_PORT).to_string(),

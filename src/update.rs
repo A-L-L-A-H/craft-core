@@ -312,13 +312,16 @@ mod tests {
             brew("/home/linuxbrew/.linuxbrew/Cellar/craft-core/0.4.3_1/bin/craft-core").as_deref(),
             Some("/home/linuxbrew/.linuxbrew/opt/craft-core/bin/craft-core")
         );
-        for elsewhere in
-            ["/Users/a/.cargo/bin/craft-core", "/opt/homebrew/Cellar/other/1.0/bin/craft-core", "/opt/homebrew/bin/craft-core"]
-        {
+        for elsewhere in [
+            "/Users/a/.cargo/bin/craft-core",
+            "/opt/homebrew/Cellar/other/1.0/bin/craft-core",
+            "/opt/homebrew/bin/craft-core",
+        ] {
             assert_eq!(brew(elsewhere), None, "{elsewhere}");
         }
 
-        let formula = br#"{"name":"craft-core","versions":{"stable":"0.4.4","head":"HEAD","bottle":true},"revision":1}"#;
+        let formula =
+            br#"{"name":"craft-core","versions":{"stable":"0.4.4","head":"HEAD","bottle":true},"revision":1}"#;
         assert_eq!(homebrew_version(formula).as_deref(), Some("0.4.4"), "the version brew upgrade installs");
         assert_eq!(homebrew_version(b"<html>Not Found</html>"), None);
 
