@@ -66,6 +66,23 @@ The board's filter (`f`), search (`/`) and the agents' `filter` take the same wo
 
 Every part must match. `-` negates: `tag:billing -status:done`. Anything else is plain text; use quotes for a phrase.
 
+## Plugins
+
+A plugin adds to the board without changing it: a plugin is an MCP server, so its tools show up in an agent's list like the board's own, and a plugin can bring a column of its own.
+
+```sh
+craft-core plugin search                      # what the marketplace has
+craft-core plugin install <folder or name>    # install one
+craft-core plugin list                        # what is installed
+craft-core plugin remove <name>
+```
+
+A local plugin is a WebAssembly module run by `wasmtime` in its own process, so one that hangs cannot take the board with it. The board asks what a plugin wants before installing it, and shows it in Settings → Plugins.
+
+Plugins come from a marketplace: a plain file of JSON listing each one with a signature over its module. The board checks the signature and pins the publisher's key, so a marketplace that is tampered with cannot hand the board a plugin that passes.
+
+To write one, see [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) and the template in `templates/plugin-hello`.
+
 ## Several computers
 
 **Share live:** `craft-core share on` on one computer, `craft-core join <address>` on the others. Everyone sees the same tasks. No logins: share only on a network you trust. A Pi can keep the board with `craft-core service install`.

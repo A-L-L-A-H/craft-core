@@ -59,6 +59,12 @@ async fn start_one(home: &Home, record: &PluginRecord) -> Result<std::sync::Arc<
     Ok(std::sync::Arc::new(running))
 }
 
+/// How large a plugin's module may be, and how many plugins the board takes. A board is for one
+/// person, so a handful of plugins is plenty; the limits keep a wrong download from filling the
+/// disk.
+const MAX_MODULE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_PLUGINS: usize = 64;
+
 /// Lists the plugins the board has.
 pub fn list(home: &Home) -> Result<()> {
     let store = home.store()?;
@@ -99,6 +105,10 @@ pub fn install(home: &Home, source: &str, registry: Option<&str>) -> Result<()> 
     let entry = &manifest.craft_core.entry;
     if manifest.craft_core.transport == Transport::Wasm {
         let from = if path.is_dir() { path.join(entry) } else { path.with_file_name(entry) };
+        let size = std::fs::metadata(&from).map(|m| m.len() as usize).unwrap_or(0);
+        if size > MAX_MODULE_BYTES {
+            anyhow::bail!("{} is too large to install", manifest.name);
+        }
         let to = dir.join(entry);
         std::fs::copy(&from, &to).with_context(|| format!("cannot copy {} to {}", from.display(), to.display()))?;
     }
@@ -110,6 +120,10 @@ pub fn install(home: &Home, source: &str, registry: Option<&str>) -> Result<()> 
 
     let store = home.store()?;
     let plugins = store.plugins();
+    let installed = plugins.list()?;
+    if installed.len() >= MAX_PLUGINS && !installed.iter().any(|p| p.name == manifest.name) {
+        anyhow::bail!("the board already has {MAX_PLUGINS} plugins; remove one first");
+    }
     let record = PluginRecord {
         name: manifest.name.clone(),
         version: manifest.version.clone(),
@@ -178,6 +192,9 @@ pub fn install_from_registry(home: &Home, registry: &registry::Registry, name: &
     let trusted = known.map(|k| k.trusted).unwrap_or(false);
 
     let bytes = fetch_bytes(&entry.url)?;
+    if bytes.len() > MAX_MODULE_BYTES {
+        anyhow::bail!("{} is too large to install", entry.name);
+    }
     if registry::digest(&bytes) != entry.digest {
         anyhow::bail!("{} does not match the digest the registry gives", entry.name);
     }

@@ -1,6 +1,6 @@
 [package]
 name = "craft-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 description = "A self-hosted work board for humans and agents. One 5.4 MB binary, starts in 3 ms, zero setup."
@@ -10,7 +10,7 @@ readme = "README.md"
 keywords = ["task-board", "mcp", "agents", "todo", "claude"]
 categories = ["command-line-utilities", "development-tools"]
 # Only what builds CraftCore: the README's screenshots and the repo's GitHub files stay out.
-exclude = ["/.github", "/.cargo", "/dist-workspace.toml", "/rustfmt.toml", "/server.json", "/README.id.md"]
+exclude = ["/.github", "/.cargo", "/dist-workspace.toml", "/docs", "/rustfmt.toml", "/server.json", "/templates", "/tools", "/README.id.md"]
 
 [dependencies]
 anyhow = "1.0.104"

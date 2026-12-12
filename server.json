@@ -7,12 +7,12 @@
     "url": "https://github.com/A-L-L-A-H/craft-core",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "craft-core",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
     }

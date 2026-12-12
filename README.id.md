@@ -66,6 +66,23 @@ Saringan papan (`f`), pencarian (`/`), dan `filter` milik agen memakai kata-kata
 
 Setiap bagian harus cocok. `-` meniadakan: `tag:billing -status:done`. Apapun yang lain adalah teks biasa; pakai tanda kutip untuk frasa.
 
+## Plugin
+
+Plugin menambah sesuatu ke papan tanpa mengubahnya: plugin adalah MCP server, jadi tool-nya muncul di daftar agen seperti tool bawaan papan, dan plugin bisa membawa kolomnya sendiri.
+
+```sh
+craft-core plugin search                      # apa yang ada di marketplace
+craft-core plugin install <folder atau nama>  # pasang satu
+craft-core plugin list                        # apa yang terpasang
+craft-core plugin remove <name>
+```
+
+Plugin lokal adalah modul WebAssembly yang dijalankan `wasmtime` di prosesnya sendiri, jadi plugin yang macet tidak bisa menyeret board ikut macet. Board menanyakan apa yang diminta plugin sebelum memasangnya, dan menampilkannya di Pengaturan → Plugin.
+
+Plugin datang dari marketplace: berkas JSON biasa yang mendaftarkan tiap plugin beserta tanda tangan atas modulnya. Board memeriksa tanda tangannya dan mengunci kunci penerbitnya, jadi marketplace yang dirusak tidak bisa memberi plugin yang lolos ke board.
+
+Untuk menulis plugin, lihat [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) dan templatenya di `templates/plugin-hello`.
+
 ## Beberapa komputer
 
 **Bagikan langsung:** `craft-core share on` di satu komputer, `craft-core join <alamat>` di yang lain. Semua orang melihat tugas yang sama. Tanpa login: bagikan hanya di jaringan yang Anda percaya. Sebuah Pi bisa menyimpan papan dengan `craft-core service install`.
