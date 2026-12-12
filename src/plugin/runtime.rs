@@ -47,9 +47,16 @@ pub async fn start(record: &PluginRecord, entry: &Path) -> anyhow::Result<Runnin
     command.stderr(std::process::Stdio::inherit());
     // The plugin runs in its own process, so one that hangs or eats memory cannot take the
     // board with it: killing the child is enough.
-    let mut child = command
-        .spawn()
-        .map_err(|e| anyhow::anyhow!("cannot run {}: {e}; install wasmtime to run plugins", entry.display()))?;
+    let mut child = command.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            anyhow::anyhow!(
+                "wasmtime is not installed, so {} cannot run; install wasmtime to run plugins",
+                entry.display()
+            )
+        } else {
+            anyhow::anyhow!("cannot run {}: {e}", entry.display())
+        }
+    })?;
     let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("{} has no output", record.name))?;
     let stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("{} has no input", record.name))?;
     let transport = rmcp::transport::async_rw::AsyncRwTransport::new_client(stdout, stdin);
