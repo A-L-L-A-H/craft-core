@@ -1,4 +1,6 @@
-## 0.2.0
+## 1.0.0
+
+The first stable release of CraftCore: a work board for humans and coding agents, and a host for plugins.
 
 ### New features
 
