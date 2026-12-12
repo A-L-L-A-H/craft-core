@@ -40,7 +40,23 @@ fi
 
 # The digest the signature is over, and the signature itself.
 digest=$(sha256sum "$module" | cut -d' ' -f1)
-signature=$(openssl dgst -sha256 -sign "$key" "$module" | base64 | tr -d '\n')
+# openssl signs in ASN.1 DER, while the board reads the raw form: the two numbers r and s, 32
+# bytes each, side by side. So the DER is taken apart here.
+signature=$(openssl dgst -sha256 -sign "$key" "$module" | python3 -c '
+import base64, sys
+der = sys.stdin.buffer.read()
+
+def number(b, at):
+    assert b[at] == 0x02, b[at]
+    size = b[at + 1]
+    return b[at + 2:at + 2 + size].lstrip(b"\x00"), at + 2 + size
+
+at = 2  # past the SEQUENCE header
+r, at = number(der, at)
+s, at = number(der, at)
+raw = r.rjust(32, b"\x00") + s.rjust(32, b"\x00")
+sys.stdout.write(base64.b64encode(raw).decode())
+')
 
 # The publisher's public key, in the form the board reads: compressed, in hex.
 public=$(openssl ec -in "$key" -pubout -conv_form compressed -outform DER 2>/dev/null | tail -c 33 | od -An -tx1 | tr -d ' \n')
