@@ -682,6 +682,7 @@ html:not(.ready) aside { visibility: hidden; }
     <div class="settings-body">
       <nav id="settings-nav">
         <button class="ghost" data-section="board"><span class="icon" data-icon="board"></span>Board</button>
+        <button class="ghost" data-section="plugins"><span class="icon" data-icon="plugin"></span>Plugins</button>
         <button class="ghost" data-section="sync"><span class="icon" data-icon="sync"></span>Sync</button>
         <button class="ghost" data-section="about"><span class="icon" data-icon="info"></span>About</button>
       </nav>
@@ -713,6 +714,16 @@ html:not(.ready) aside { visibility: hidden; }
         </label>
         <h3>Task properties</h3>
         <p>Turn one off to hide it on the board and leave it out of what agents get. Nothing is deleted.</p>
+      </section>
+      <section class="settings-pane" data-section="plugins">
+        <h3>Plugins</h3>
+        <p>Plugins add tools to the board. They run on this computer, in their own process.</p>
+        <div id="plugins-list"></div>
+        <p class="error" id="plugins-error" hidden></p>
+        <div class="row">
+          <input class="field" id="plugin-source" placeholder="Folder or file of a plugin" autocomplete="off" spellcheck="false" aria-label="Plugin source">
+          <button class="btn primary" type="button" id="plugin-install">Install</button>
+        </div>
       </section>
       <form class="settings-pane" data-section="sync" id="sync-form">
         <h3>Sync</h3>

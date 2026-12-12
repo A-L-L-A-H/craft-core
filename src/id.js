@@ -145,6 +145,17 @@ const ID = {
   "No tasks match.": "Tidak ada tugas yang cocok.",
   "No tasks yet.": "Belum ada tugas.",
 
+  // Plugins.
+  "Plugins": "Plugin",
+  "Plugins add tools to the board. They run on this computer, in their own process.":
+    "Plugin menambah alat ke papan. Semuanya berjalan di komputer ini, di prosesnya sendiri.",
+  "No plugins are installed.": "Belum ada plugin yang terpasang.",
+  "Folder or file of a plugin": "Folder atau berkas sebuah plugin",
+  "Plugin source": "Sumber plugin",
+  "Install": "Pasang",
+  "Wants to": "Minta",
+  "Remove {0}": "Hapus {0}",
+
   // Header counts and relative times.
   "{0} in {1}": "{0} di {1}",
   "Open {0} on {1}": "Buka {0} di {1}",

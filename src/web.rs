@@ -216,7 +216,10 @@ fn router(
         .route("/api/images/{id}", delete(delete_image))
         .route("/api/tasks/{id}/images", post(attach_image))
         .route("/api/sync", get(sync_status).post(sync_now).put(sync_repo))
-        .route("/api/settings", patch(update_settings));
+        .route("/api/settings", patch(update_settings))
+        // The plugins run on this computer, so only this computer may change them.
+        .route("/api/plugins", get(list_plugins).post(install_plugin))
+        .route("/api/plugins/{name}", patch(update_plugin).delete(remove_plugin));
     // This computer's browsers, wherever its page shows: it pushes what the board it follows escalates.
     let notifications = Router::new()
         .route("/api/push", get(push_key).post(push_add).delete(push_remove))
@@ -791,6 +794,98 @@ async fn update_settings(State(home): Shared, Json(r): Json<Settings>) -> Respon
     .await
 }
 
+/// The plugins the board has, and what each one wants.
+#[derive(Serialize)]
+struct PluginReply {
+    name: String,
+    version: String,
+    description: String,
+    /// What the plugin adds: tools, a column, a view, a hook.
+    capabilities: Vec<String>,
+    /// What the plugin asks for, in the words the board shows.
+    permissions: Vec<String>,
+    /// True when the publisher's key is trusted.
+    trusted: bool,
+    /// False when the board does not start it.
+    enabled: bool,
+    /// Where it came from.
+    source: String,
+}
+
+/// The plugins the board has.
+async fn list_plugins(State(home): Shared) -> Response {
+    let store = match home.store() {
+        Ok(store) => store,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    };
+    let plugins = match store.plugins().list() {
+        Ok(plugins) => plugins,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    };
+    let list: Vec<PluginReply> = plugins
+        .iter()
+        .map(|p| PluginReply {
+            name: p.name.clone(),
+            version: p.version.clone(),
+            description: p.manifest.description.clone(),
+            capabilities: p.manifest.craft_core.capabilities.iter().map(|c| format!("{c:?}").to_lowercase()).collect(),
+            permissions: p.manifest.craft_core.permissions.iter().map(|p| p.describe()).collect(),
+            trusted: p.trusted,
+            enabled: p.enabled,
+            source: p.source.clone(),
+        })
+        .collect();
+    Json(json!({ "plugins": list })).into_response()
+}
+
+/// The plugin to install, and where it is.
+#[derive(Deserialize)]
+struct InstallPlugin {
+    source: String,
+}
+
+/// Installs a plugin from a folder or a file on this computer.
+async fn install_plugin(State(home): Shared, Json(r): Json<InstallPlugin>) -> Response {
+    match crate::plugin::install(&home, &r.source) {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(e) => fail(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+/// Removes a plugin.
+async fn remove_plugin(State(home): Shared, Path(name): Path<String>) -> Response {
+    match crate::plugin::remove(&home, &name) {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(e) => fail(StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+/// Whether the board starts a plugin.
+#[derive(Deserialize)]
+struct PluginSetting {
+    enabled: bool,
+}
+
+/// Turns a plugin on or off.
+async fn update_plugin(State(home): Shared, Path(name): Path<String>, Json(r): Json<PluginSetting>) -> Response {
+    let store = match home.store() {
+        Ok(store) => store,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    };
+    let plugins = store.plugins();
+    let Some(mut record) = (match plugins.get(&name) {
+        Ok(record) => record,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    }) else {
+        return fail(StatusCode::NOT_FOUND, format!("no plugin named {name:?} is installed")).into_response();
+    };
+    record.enabled = r.enabled;
+    match plugins.save(&record) {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    }
+}
+
 #[derive(Serialize)]
 struct TaskReply {
     blocks: Vec<store::TaskLink>,
@@ -1310,13 +1405,24 @@ mod tests {
     }
 
     async fn get_text(home: &Home, path: &str, shutdown: CancellationToken) -> (String, String) {
+        let (code, body) = send_to(home, &format!("GET {path}"), "", shutdown).await;
+        (code, body)
+    }
+
+    /// Sends a request to a board for this computer and returns its status and body.
+    async fn send_to(home: &Home, head: &str, body: &str, shutdown: CancellationToken) -> (String, String) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let guard = Arc::new(Guard::new(port, Ipv4Addr::LOCALHOST.into(), Net::Private, Vec::new()));
         let app = router(home.clone(), guard, shutdown, Arc::new(Push::load(home)), Vec::new());
         tokio::spawn(async move { axum::serve(listener, app).await });
         let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-        conn.write_all(format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes()).await.unwrap();
+        let head = head.replace("PORT", &port.to_string());
+        let request = format!(
+            "{head} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        conn.write_all(request.as_bytes()).await.unwrap();
         let mut reply = String::new();
         conn.read_to_string(&mut reply).await.unwrap();
         let (head, body) = reply.split_once("\r\n\r\n").unwrap();
@@ -1331,6 +1437,77 @@ mod tests {
 
     fn cursor(reply: &serde_json::Value) -> String {
         reply["last"].as_str().unwrap().to_string()
+    }
+
+    /// A plugin the board can install: a manifest and a module beside it.
+    fn plugin_folder(tmp: &tempfile::TempDir) -> std::path::PathBuf {
+        let dir = tmp.path().join("plugin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("plugin.json"),
+            r#"{
+              "manifest_version": "0.3",
+              "name": "hello",
+              "version": "1.0.0",
+              "description": "A plugin that says hello.",
+              "craft_core": {
+                "capabilities": ["tool"],
+                "permissions": ["board:read"],
+                "transport": "wasm",
+                "entry": "hello.wasm"
+              }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("hello.wasm"), b"\0asm").unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_board_lists_the_plugins_it_has_and_takes_new_ones() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let tmp = tempfile::tempdir().unwrap();
+            let home = test_home(&tmp);
+            let folder = plugin_folder(&tmp);
+
+            let (code, reply) = get_from(&home, "/api/plugins").await;
+            assert_eq!(code, "200");
+            assert!(reply["plugins"].as_array().unwrap().is_empty());
+
+            let body = serde_json::json!({ "source": folder.to_string_lossy() }).to_string();
+            let (code, _) = send_to(&home, "POST /api/plugins", &body, CancellationToken::new()).await;
+            assert_eq!(code, "200");
+
+            let (_, reply) = get_from(&home, "/api/plugins").await;
+            let plugins = reply["plugins"].as_array().unwrap();
+            assert_eq!(plugins.len(), 1);
+            assert_eq!(plugins[0]["name"], "hello");
+            assert_eq!(plugins[0]["version"], "1.0.0");
+            assert_eq!(plugins[0]["capabilities"][0], "tool");
+            // The board says what the plugin asks for, in words the user reads.
+            assert_eq!(plugins[0]["permissions"][0], "read the board");
+
+            // Turning it off keeps it, but the board does not start it.
+            let (code, _) = send_to(
+                &home,
+                "PATCH /api/plugins/hello",
+                &serde_json::json!({ "enabled": false }).to_string(),
+                CancellationToken::new(),
+            )
+            .await;
+            assert_eq!(code, "200");
+            let (_, reply) = get_from(&home, "/api/plugins").await;
+            assert_eq!(reply["plugins"][0]["enabled"], false);
+
+            // Removing it takes it away, and says so the second time.
+            let (code, _) = send_to(&home, "DELETE /api/plugins/hello", "", CancellationToken::new()).await;
+            assert_eq!(code, "200");
+            let (_, reply) = get_from(&home, "/api/plugins").await;
+            assert!(reply["plugins"].as_array().unwrap().is_empty());
+            let (code, _) = send_to(&home, "DELETE /api/plugins/hello", "", CancellationToken::new()).await;
+            assert_eq!(code, "400");
+        });
     }
 
     #[test]

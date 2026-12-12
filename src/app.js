@@ -176,6 +176,7 @@ const ICONS = {
   update: '<circle cx="12" cy="12" r="9"/><path d="M12 7v9M8 12l4 4 4-4"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  plugin: '<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L21.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1-.474 1.68l1.682 1.682a2.414 2.414 0 0 1 0 3.414L8.61 25.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014-3.015 1 1 0 0 1-.474-1.68l-1.682-1.682a2.414 2.414 0 0 1 0-3.414L3.39 14.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1 .474-1.68L6.89 8.61a2.414 2.414 0 0 1 0-3.414L4.39 5.39a1 1 0 0 1 1.68.474 2.5 2.5 0 1 1 3.014-3.015 1 1 0 0 1 .474-1.68z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16"/>',
   waits: '<path d="M6 3h12M6 21h12M7 3v4l5 5 5-5V3M7 21v-4l5-5 5 5v4"/>',
@@ -2356,6 +2357,7 @@ function showSection(section) {
   document.querySelectorAll("#settings-nav button").forEach((b) => b.classList.toggle("active", b.dataset.section === section));
   document.querySelectorAll(".settings-pane").forEach((p) => { p.hidden = p.dataset.section !== section; });
   if (section === "about") loadWhatsNew();
+  if (section === "plugins") loadPlugins();
 }
 
 // Fetched when first shown, so the page doesn't carry the notes on every load.
@@ -2417,6 +2419,61 @@ $('.settings-pane[data-section="board"]').append(...["Description", "Priority", 
     pane.querySelector(".setting"));
 }
 $("#settings-update").addEventListener("click", checkForUpdates);
+
+// The plugins the board has. The list is fetched when the section opens, so the
+// page does not carry it on every load.
+async function loadPlugins() {
+  const list = $("#plugins-list");
+  if (list.firstChild) return;
+  try {
+    const reply = await api("GET", "/plugins");
+    const plugins = reply.plugins || [];
+    list.replaceChildren(...(plugins.length ? plugins.map(pluginRow) : [el("p", {}, tr("No plugins are installed."))]));
+  } catch (err) {
+    list.replaceChildren(el("p", { class: "error" }, err.message));
+  }
+}
+
+// One plugin, with what it asks for and a way to remove it.
+function pluginRow(plugin) {
+  const permissions = plugin.permissions?.length
+    ? el("span", { class: "text" }, el("span", {}, tr("Wants to")), el("span", {}, plugin.permissions.join(", ")))
+    : null;
+  const origin = plugin.source || "";
+  return el("label", { class: "setting" },
+    el("span", { class: "text" }, el("span", {}, `${plugin.name} ${plugin.version}`),
+      el("span", {}, plugin.description || origin),
+      permissions),
+    el("span", { class: "switch" },
+      el("input", { type: "checkbox", "aria-label": tr("Remove {0}", plugin.name), checked: plugin.enabled,
+                    onchange: (e) => togglePlugin(plugin.name, e.target.checked) }),
+      el("span")));
+}
+
+async function togglePlugin(name, enabled) {
+  try {
+    await api("PATCH", `/plugins/${encodeURIComponent(name)}`, { enabled });
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+$("#plugin-install").addEventListener("click", async () => {
+  const source = $("#plugin-source").value.trim();
+  const error = $("#plugins-error");
+  error.hidden = true;
+  if (!source) return;
+  try {
+    await api("POST", "/plugins", { source });
+    $("#plugin-source").value = "";
+    $("#plugins-list").replaceChildren();
+    await loadPlugins();
+  } catch (err) {
+    error.textContent = err.message;
+    error.hidden = false;
+  }
+});
+
 
 async function checkUpdate() {
   try {
