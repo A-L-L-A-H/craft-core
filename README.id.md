@@ -1,0 +1,111 @@
+<p align="center">
+  <a href="https://github.com/A-L-L-A-H/craft-core/actions/workflows/ci.yml"><img src="https://github.com/A-L-L-A-H/craft-core/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a>
+</p>
+
+**CraftCore** adalah papan kerja di peramban Anda sekaligus server MCP dalam satu program 5,4 MB, jadi Anda dan agen coding Anda bisa mengerjakan tugas yang sama. Tanpa akun, tanpa server, tanpa persiapan.
+
+- **papan**, di peramban, untuk Anda;
+- **MCP**, untuk agen Anda: mereka mengambil tugas, memindahkan kartu, mengomentari;
+- **perintah `craft-core`**, untuk terminal dan skrip.
+
+## Pasang
+
+```sh
+curl -LsSf https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.sh | sh
+```
+
+Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.ps1 | iex"`. macOS dan Linux juga lewat `brew install craft-core` atau `cargo install craft-core`.
+
+## Jalankan
+
+```sh
+craft-core
+```
+
+Papan terbuka di http://localhost:4242. Dijalankan pertama kali, `~/craft-core` dibuat. `n` tugas baru, `/` atau `⌘K` cari, `f` saring, `⌘↵` simpan.
+
+## Papannya
+
+- `craft-core add "Perbaiki redirect login"` menambahkan tugas ke proyek dari repo git folder tersebut; `-p api` memilih proyek.
+- Pilih tugas dengan `⌘`-klik atau seret, lalu pindahkan, beri tag, atau hapus bersama-sama. Ikon daftar menampilkannya sebagai baris, untuk diurutkan dan dikelompokkan.
+- Tandai tugas sebagai Human dan agen akan meninggalkannya untuk Anda. Prioritas P0 sampai P3, yang tinggi lebih dulu, tanpa prioritas dihitung P2.
+- Pindahkan tugas ke proyek lain dan nomornya tetap: `api#12` menjadi `web#12`.
+- Gambar, URL, dan tautan `[nama](file:///jalur)` bisa dipakai di dalam tugas.
+- Kolom Backlog dan Closed, dinyalakan di Pengaturan. Backlog menampung ide yang agen biarkan; Closed menampung tugas yang tidak akan dikerjakan, komentarnya tetap ada.
+- Sebuah tugas bisa menunggu tugas lain. `next_task` melewatinya sampai yang ditunggu selesai.
+
+## Agen
+
+```sh
+craft-core connect
+```
+
+Menambahkan CraftCore ke Claude Code, Codex, dan Gemini CLI. Atau manual:
+
+```sh
+claude mcp add craft-core --scope user -- craft-core mcp
+codex mcp add craft-core -- craft-core mcp
+gemini mcp add --scope user craft-core craft-core mcp
+```
+
+Klien lain: jalankan `craft-core mcp`, atau pakai papan di `http://localhost:4242/mcp`.
+
+Lalu tanya: *"ambil tugas berikutnya dari craft-core dan kerjakan."* Agen menemukan proyek dari git remote repo-nya, memindahkan kartu ke `doing`, mengomentari selama bekerja, dan di `review` menyebutkan cara melanjutkan.
+
+Satu panggilan `update_task` memindahkan tugas sekaligus menyimpan `comment`-nya, atau tidak menyimpan apa pun. Ke Anda: `status: "review"` dengan `escalated: true`. Ke agen lain: `status: "todo"` dengan komentarnya.
+
+Alat: `list_projects`, `list_tasks`, `next_task`, `get_task`, `create_task`, `update_task`, `comment`.
+
+## Saring dan cari
+
+Saringan papan (`f`), pencarian (`/`), dan `filter` milik agen memakai kata-kata yang sama: `tag:`, `status:`, `project:`, `title:`, `description:`, `url:`, `comment:`, `id:`, `comments:`, `images:`, `created:`, `updated:`, `priority:`, `is:human`, `is:waiting`, `is:escalated`, `has:`, `no:`.
+
+Setiap bagian harus cocok. `-` meniadakan: `tag:billing -status:done`. Apapun yang lain adalah teks biasa; pakai tanda kutip untuk frasa.
+
+## Beberapa komputer
+
+**Bagikan langsung:** `craft-core share on` di satu komputer, `craft-core join <alamat>` di yang lain. Semua orang melihat tugas yang sama. Tanpa login: bagikan hanya di jaringan yang Anda percaya. Sebuah Pi bisa menyimpan papan dengan `craft-core service install`.
+
+**Sinkronkan:** repo git privat milik Anda menjaga papan tetap sama antar mesin. Atur di Pengaturan, atau `craft-core sync --repo <url>`.
+
+## Bereaksi terhadap perubahan
+
+`GET /api/events` melaporkan perubahan papan saat terjadi. Ia menjawab `{"events": [], "last": "41.9f3c…"}`; simpan `last` sebagai kursor, dan `?since=<last>&wait=25` menjawab begitu ada yang berubah, atau setelah 25 detik. Setiap peristiwa punya `id`, `at`, `kind` (`task.created`, `task.moved`, `task.updated`, `task.deleted`, `comment.added`), `task` seperti `api#12`, `project`, dan bila berlaku `from`, `to`, dan `author`. Balasan dengan `"reset": true` berarti kursor hilang; baca papan lagi dan lanjutkan dari `last`.
+
+## Perintah
+
+`craft-core` memulai papan (`--port`, `--no-open`), `craft-core mcp` adalah server MCP untuk agen, dan `craft-core connect` menambahkan CraftCore ke agen coding yang terpasang di sini.
+
+`craft-core add "<judul>"` menambahkan tugas (`-p`, `-d`, `--tags`, `--priority`, `--status`, `--waits-on`, `--human`).
+
+`craft-core share on`/`off` membagikan papan di jaringan Anda, `craft-core join <ip>`/`leave` memakai papan yang dibagikan komputer lain, `craft-core sync` commit lalu pull atau push (`--repo`, `--keep-local`, `--keep-remote`), `craft-core export` mencetak papan (`-f json`, `-p`, `-o`), `craft-core service install`/`uninstall` menjaganya tetap jalan saat login, `craft-core update` memasang rilis terbaru, `craft-core init` membuat folder data.
+
+Semua perintah menerima `--home <dir>`.
+
+## Pengaturan
+
+Papan ada di `~/craft-core/craft-core.db`, pengaturan di `config.toml`. Pakai folder lain dengan `--home` atau `CRAFT_CORE_HOME`.
+
+```toml
+port = 4242
+listen = "127.0.0.1"   # berbagi membukanya ke jaringan Anda; "0.0.0.0" membiarkannya terbuka
+mcp_http = true        # MCP di /mcp
+editor = "/usr/local/bin/cursor"   # membuka tautan file:///
+hosts = ["board.example.ts.net"]   # reverse proxy yang menyajikan papan di sini
+```
+
+Di papan: properti tugas yang ditampilkan atau disembunyikan, bahasa (English, Bahasa Indonesia), tema, notifikasi, catatan rilis.
+
+## Kredit
+
+CraftCore tumbuh dari [kanzo](https://github.com/emanuele-em/kanzo) karya Emanuele Micheletti. Papan, server MCP, dan seluruh pendekatannya adalah karyanya; repositori ini adalah rebranding dan pembersihannya.
+
+## Lisensi
+
+[AGPL-3.0](LICENSE): pakai, ubah, dan bagikan; kalau Anda menawarkan versi yang diubah lewat jaringan, bagikan juga sumbernya.
+
+<sub>mcp-name: io.github.A-L-L-A-H/craft-core</sub>
