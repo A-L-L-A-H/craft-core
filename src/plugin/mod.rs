@@ -237,8 +237,15 @@ pub fn install_from_registry(home: &Home, registry: &registry::Registry, name: &
 
 /// Where the manifest of a registry entry is: beside the module.
 fn manifest_url(entry: &registry::Entry) -> String {
+    if !entry.manifest_url.is_empty() {
+        return entry.manifest_url.clone();
+    }
+    // The manifest sits next to the module, with the same name and another ending.
     match entry.url.rsplit_once('/') {
-        Some((before, _)) => format!("{before}/plugin.json"),
+        Some((before, module)) => {
+            let stem = module.strip_suffix(".wasm").unwrap_or(module);
+            format!("{before}/{stem}.json")
+        }
         None => "plugin.json".to_string(),
     }
 }
@@ -837,7 +844,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("hello.wasm"), module).unwrap();
         std::fs::write(
-            folder.join("plugin.json"),
+            folder.join("hello.json"),
             r#"{
               "manifest_version": "0.3",
               "name": "hello",
@@ -858,6 +865,7 @@ mod tests {
             version: "1.0.0".into(),
             description: "A plugin that says hello.".into(),
             url: format!("file://{}/hello.wasm", folder.display()),
+            manifest_url: String::new(),
             digest: registry::digest(module),
             publisher_key: public.clone(),
             signature: base64::engine::general_purpose::STANDARD.encode(signature.to_bytes()),

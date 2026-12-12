@@ -74,6 +74,7 @@ entry_json=$(cat <<JSON
     "version": "$version",
     "description": "$description",
     "url": "$base/$name-$version.wasm",
+    "manifest_url": "$base/$name-$version.json",
     "digest": "$digest",
     "publisher_key": "$public",
     "signature": "$signature"

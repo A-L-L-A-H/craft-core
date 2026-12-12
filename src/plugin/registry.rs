@@ -23,6 +23,10 @@ pub struct Entry {
     pub description: String,
     /// Where the module is.
     pub url: String,
+    /// Where the manifest is, beside the module. Empty means it sits next to the module's
+    /// own name, which is where the publish script puts it.
+    #[serde(default)]
+    pub manifest_url: String,
     /// The module's digest, in hex.
     pub digest: String,
     /// The publisher's public key, in hex.
@@ -132,6 +136,7 @@ mod tests {
             version: "1.0.0".into(),
             description: String::new(),
             url: "https://a.test/hello.wasm".into(),
+            manifest_url: String::new(),
             digest: digest(bytes),
             publisher_key: key.into(),
             signature: signature.into(),
@@ -204,6 +209,7 @@ mod publish_tests {
             version: "1.0.0".into(),
             description: String::new(),
             url: "https://a.test/hello.wasm".into(),
+            manifest_url: String::new(),
             digest: super::digest(bytes),
             publisher_key: key.verifying_key().to_sec1_bytes().iter().map(|b| format!("{b:02x}")).collect(),
             signature: base64::engine::general_purpose::STANDARD.encode(signature.to_bytes()),
