@@ -155,6 +155,7 @@ const ID = {
   "Install": "Pasang",
   "Wants to": "Minta",
   "Remove {0}": "Hapus {0}",
+  "Refresh {0}": "Perbarui {0}",
 
   // Header counts and relative times.
   "{0} in {1}": "{0} di {1}",

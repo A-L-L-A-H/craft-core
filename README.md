@@ -6,7 +6,7 @@
   <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
-**CraftZero** is a work board in your browser and an MCP server in one 5.4 MB program, so you and your coding agents work on the same tasks. No account, no server, no setup.
+**CraftZero** is a work board in your browser and an MCP server in one 5.4 MB program, so you and your coding agents work on the same tasks. Zero accounts, zero servers, zero setup: one binary, and the board is yours.
 
 - **the board**, in your browser, for you;
 - **MCP**, for your agents: they take tasks, move cards, comment;
@@ -70,9 +70,9 @@ Every part must match. `-` negates: `tag:billing -status:done`. Anything else is
 
 ## Plugins
 
-A plugin adds to the board without changing it: a plugin is an MCP server, so its tools show up in an agent's list like the board's own, and a plugin can bring a column of its own.
+A plugin adds to the board without changing it. A plugin is an MCP server, so its tools show up in an agent's list like the board's own, and it can bring a column, a panel in the sidebar, or a hearing of what changes.
 
-A local plugin runs as a WebAssembly module, so it needs [wasmtime](https://wasmtime.dev) on your `PATH`. The board runs each one in its own process, so a plugin that hangs cannot take the board with it.
+A local plugin is a WebAssembly module run by [wasmtime](https://wasmtime.dev) in its own process, so one that hangs cannot take the board with it. It needs wasmtime on your `PATH`.
 
 ```sh
 craft-zero plugin search                      # what the marketplace has
@@ -81,7 +81,7 @@ craft-zero plugin list                        # what is installed
 craft-zero plugin remove <name>
 ```
 
-A local plugin is a WebAssembly module run by `wasmtime` in its own process, so one that hangs cannot take the board with it. The board asks what a plugin wants before installing it, and shows it in Settings → Plugins.
+The board asks what a plugin wants before installing it, and shows it in Settings → Plugins.
 
 Plugins come from a marketplace: a plain file of JSON listing each one with a signature over its module. The board checks the signature and pins the publisher's key, so a marketplace that is tampered with cannot hand the board a plugin that passes.
 

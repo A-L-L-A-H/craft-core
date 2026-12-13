@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::home::Home;
 use crate::store::{self, Store};
 
+pub mod hook;
 pub mod registry;
 pub mod runtime;
 
