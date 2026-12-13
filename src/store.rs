@@ -368,6 +368,12 @@ pub struct Event {
     /// Who wrote the comment, for `comment.added`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+    /// What changed, in the shape the MCP Events extension uses.
+    ///
+    /// The same shape a reader gets from `events/poll`, so a service that reads the board's
+    /// own endpoint and an agent that speaks the extension see the same thing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<crate::events::Data>,
 }
 
 /// A task another one waits on or blocks.
@@ -755,6 +761,7 @@ impl Store {
                 from: r.get(5)?,
                 to: r.get(6)?,
                 author: r.get(7)?,
+                data: None,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -908,7 +915,7 @@ impl Store {
     }
 
     /// The events after an id, each with the cursor that follows it.
-    fn events_with_cursor(&self, since: i64, limit: usize) -> Result<Vec<(Event, String)>> {
+    pub fn events_with_cursor(&self, since: i64, limit: usize) -> Result<Vec<(Event, String)>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, at, kind, task_id, project, status_from, status_to, author, nonce FROM events
              WHERE id > ?1 ORDER BY id LIMIT ?2",
@@ -927,11 +934,20 @@ impl Store {
                     from: r.get(5)?,
                     to: r.get(6)?,
                     author: r.get(7)?,
+                    data: None,
                 },
                 cursor(id, nonce),
             ))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The id of the event a cursor names, if it names one of this board's.
+    pub fn cursor_id(&self, since: &str) -> Option<i64> {
+        match self.cursor_position(since) {
+            Ok(CursorPosition::At(id)) => Some(id),
+            _ => None,
+        }
     }
 
     /// Where a cursor points, if it points at something this board has.
@@ -988,7 +1004,12 @@ impl Store {
             }
             id
         };
-        let events = self.events_since(after, project_id, limit)?;
+        let mut events = self.events_since(after, project_id, limit)?;
+        // Each change carries what changed, in the shape the Events extension uses, so a
+        // service reading this endpoint and an agent speaking the extension see the same.
+        for event in &mut events {
+            event.data = Some(crate::events::data(event));
+        }
         let last = match events.last() {
             Some(e) => {
                 let nonce: i64 = self.conn.query_row("SELECT nonce FROM events WHERE id = ?1", [e.id], |r| r.get(0))?;

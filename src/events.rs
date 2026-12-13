@@ -67,20 +67,25 @@ pub struct Data {
     pub actor: Option<String>,
 }
 
+/// What changed, in the shape the Events extension uses.
+pub fn data(event: &Event) -> Data {
+    Data {
+        kind: event.kind.clone(),
+        task: event.task.clone(),
+        project: event.project.clone(),
+        from: event.from.clone(),
+        to: event.to.clone(),
+        actor: event.author.clone(),
+    }
+}
+
 /// One change, as the board keeps it, in the shape the Events extension uses.
 pub fn occurrence(event: &Event, cursor: String) -> Occurrence {
     Occurrence {
         event_id: event.id.to_string(),
         name: NAME.to_string(),
         timestamp: event.at.clone(),
-        data: Data {
-            kind: event.kind.clone(),
-            task: event.task.clone(),
-            project: event.project.clone(),
-            from: event.from.clone(),
-            to: event.to.clone(),
-            actor: event.author.clone(),
-        },
+        data: data(event),
         cursor,
     }
 }
@@ -209,6 +214,7 @@ mod tests {
             from: Some("todo".into()),
             to: Some("doing".into()),
             author: Some("Budi".into()),
+            data: None,
         }
     }
 

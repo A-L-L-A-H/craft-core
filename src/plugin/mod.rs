@@ -15,8 +15,8 @@ use crate::store::{self, Store};
 
 pub mod auth;
 pub mod board;
+pub mod events;
 pub mod file;
-pub mod hook;
 pub mod net;
 pub mod registry;
 pub mod runtime;
@@ -454,8 +454,8 @@ pub enum Capability {
     Field,
     /// A panel of its own on the board.
     View,
-    /// Called when something on the board changes.
-    Hook,
+    /// Told when something on the board changes.
+    Events,
 }
 
 /// What a plugin may do. The board asks for these before an install, and the host enforces them.
