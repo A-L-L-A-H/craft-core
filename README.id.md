@@ -6,7 +6,7 @@
   <a href="README.md">English</a>
 </p>
 
-**CraftZero** adalah papan kerja di peramban Anda sekaligus server MCP dalam satu program 5,4 MB, jadi Anda dan agen coding Anda bisa mengerjakan tugas yang sama. Nol akun, nol server, nol persiapan: satu binary, dan papannya milik Anda.
+**CraftZero** adalah papan kerja di peramban Anda sekaligus server MCP dalam satu program 6,5 MB, jadi Anda dan agen coding Anda bisa mengerjakan tugas yang sama. Nol akun, nol server, nol persiapan: satu binary, dan papannya milik Anda.
 
 - **papan**, di peramban, untuk Anda;
 - **MCP**, untuk agen Anda: mereka mengambil tugas, memindahkan kartu, mengomentari;
@@ -82,6 +82,8 @@ craft-zero plugin remove <name>
 Board menanyakan apa yang diminta plugin sebelum memasangnya, dan menampilkannya di Pengaturan → Plugin.
 
 Plugin datang dari marketplace: berkas JSON biasa yang mendaftarkan tiap plugin beserta tanda tangan atas modulnya. Board memeriksa tanda tangannya dan mengunci kunci penerbitnya, jadi marketplace yang dirusak tidak bisa memberi plugin yang lolos ke board.
+
+Plugin berjalan di dalam sandbox, dan sandbox itu adalah permission yang diminta manifesnya. Board punya satu gerbang dan semua jalan melewatinya: plugin yang tidak meminta apa-apa tidak mendapat apa-apa. Plugin tidak bisa melihat board kecuali manifesnya bilang `board:read`, tidak bisa mengubahnya kecuali bilang `board:write`, tidak bisa menjangkau jaringan kecuali menyebut hostnya, dan tidak bisa melihat folder kecuali menyebutnya. Pemeriksaan terjadi sebelum aksinya, jadi plugin yang tidak boleh menulis tugas tidak akan pernah menulisnya.
 
 Untuk menulis plugin, lihat [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) dan templatenya di `templates/plugin-hello`.
 

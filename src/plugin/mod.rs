@@ -5,7 +5,7 @@
 //! A plugin's manifest says what it wants: which capabilities it adds, and which permissions it
 //! needs. The permissions are the user's decision, so the board shows them before an install.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -13,9 +13,56 @@ use serde::{Deserialize, Serialize};
 use crate::home::Home;
 use crate::store::{self, Store};
 
+pub mod board;
+pub mod file;
 pub mod hook;
+pub mod net;
 pub mod registry;
 pub mod runtime;
+
+/// What a plugin wants to do. Every host function checks this against the permissions the
+/// manifest named, so there is one gate and not many.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Read the board's tasks and projects.
+    ReadBoard,
+    /// Change the board's tasks and projects.
+    WriteBoard,
+    /// Reach a host on the network.
+    Net(String),
+    /// See a path on this computer.
+    Fs(PathBuf),
+}
+
+/// True when the host the plugin named is the one it wants to reach.
+///
+/// A permission names a host exactly, or with a leading `*.` for any host under it. A host
+/// that is not named is not reached.
+fn host_matches(named: &str, host: &str) -> bool {
+    let named = named.trim().to_ascii_lowercase();
+    let host = host.trim().to_ascii_lowercase();
+    if named == host {
+        return true;
+    }
+    // A wildcard covers the hosts under it, and no further.
+    if let Some(suffix) = named.strip_prefix("*.") {
+        return host == suffix || host.ends_with(&format!(".{suffix}"));
+    }
+    false
+}
+
+/// True when the path is inside the folder the manifest named.
+///
+/// The folder is compared as a path, not as a string, so `..` cannot walk out of it. A path
+/// that is the folder itself is inside it.
+fn path_is_inside(folder: &str, wanted: &Path) -> bool {
+    let folder = Path::new(folder);
+    // Both are made absolute against the current folder, so a relative permission means the
+    // same thing as it does when the plugin is started.
+    let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let wanted = std::fs::canonicalize(wanted).unwrap_or_else(|_| wanted.to_path_buf());
+    wanted.starts_with(&folder)
+}
 
 /// Starts every plugin that is installed and turned on, and hands them to the board.
 ///
@@ -56,7 +103,10 @@ async fn start_one(home: &Home, record: &PluginRecord) -> Result<std::sync::Arc<
             anyhow::bail!("a plugin from an address needs the network, which this board does not use yet");
         }
     };
-    let running = runtime::start(record, &entry).await?;
+    // The board the plugin may reach. It is the board itself, not a copy of it, so a plugin
+    // that may write writes the board the person is looking at.
+    let board = board::Board::new(home.clone());
+    let running = runtime::start(record, &entry, Some(board)).await?;
     Ok(std::sync::Arc::new(running))
 }
 
@@ -405,8 +455,32 @@ impl Permission {
         }
     }
 
+    /// True when this permission lets the plugin do what the action says.
+    ///
+    /// This is the one place a permission is checked. Every path from a plugin to the board,
+    /// the network or the disk goes through it, so a permission the manifest does not name
+    /// stops the plugin there.
+    pub fn allows(&self, action: &Action) -> bool {
+        match (self, action) {
+            (Permission::BoardRead, Action::ReadBoard) => true,
+            (Permission::BoardWrite, Action::WriteBoard) => true,
+            (Permission::Net(hosts), Action::Net(host)) => hosts.iter().any(|h| host_matches(h, host)),
+            // A folder the manifest named is the only folder the plugin sees. A path inside it
+            // is allowed; anything else is not.
+            (Permission::Fs(path), Action::Fs(wanted)) => path_is_inside(path, wanted),
+            _ => false,
+        }
+    }
+
+    /// The folders this permission opens, as the host paths they are.
+    pub fn folders(&self) -> Vec<PathBuf> {
+        match self {
+            Permission::Fs(path) => vec![PathBuf::from(path)],
+            _ => Vec::new(),
+        }
+    }
+
     /// The name it is stored under, so a permission reads the same in the database and the manifest.
-    /// Used when the board asks for a permission the plugin already has.
     #[allow(dead_code)]
     pub fn key(&self) -> String {
         match self {
@@ -505,6 +579,30 @@ impl PluginManifest {
     /// The permissions it asks for, in the order the board shows them.
     pub fn permissions(&self) -> Vec<&Permission> {
         self.craft_zero.permissions.iter().collect()
+    }
+
+    /// True when the plugin may do what the action says.
+    ///
+    /// This is the gate every host function goes through: the plugin's manifest says what it
+    /// wants, and the host checks it here before doing anything. A plugin that asked for
+    /// nothing gets nothing.
+    pub fn allows(&self, action: &Action) -> bool {
+        self.craft_zero.permissions.iter().any(|p| p.allows(action))
+    }
+
+    /// The folders the plugin may see on this computer.
+    pub fn folders(&self) -> Vec<PathBuf> {
+        self.craft_zero.permissions.iter().flat_map(|p| p.folders()).collect()
+    }
+
+    /// True when the plugin may reach a host on the network.
+    pub fn reaches(&self, host: &str) -> bool {
+        self.allows(&Action::Net(host.to_string()))
+    }
+
+    /// True when the plugin may see a path on this computer.
+    pub fn sees(&self, path: &Path) -> bool {
+        self.allows(&Action::Fs(path.to_path_buf()))
     }
 }
 

@@ -6,7 +6,7 @@
   <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
-**CraftZero** is a work board in your browser and an MCP server in one 5.4 MB program, so you and your coding agents work on the same tasks. Zero accounts, zero servers, zero setup: one binary, and the board is yours.
+**CraftZero** is a work board in your browser and an MCP server in one 6.5 MB program, so you and your coding agents work on the same tasks. Zero accounts, zero servers, zero setup: one binary, and the board is yours.
 
 - **the board**, in your browser, for you;
 - **MCP**, for your agents: they take tasks, move cards, comment;
@@ -84,6 +84,13 @@ craft-zero plugin remove <name>
 The board asks what a plugin wants before installing it, and shows it in Settings → Plugins.
 
 Plugins come from a marketplace: a plain file of JSON listing each one with a signature over its module. The board checks the signature and pins the publisher's key, so a marketplace that is tampered with cannot hand the board a plugin that passes.
+
+A plugin runs sandboxed, and the sandbox is the permission the manifest asked for. The board
+holds one gate and every path through it: a plugin that asked for nothing gets nothing. It
+cannot see the board unless the manifest said `board:read`, change it unless it said
+`board:write`, reach the network unless it named the hosts, or see a folder unless it named
+one. The check comes before the act, so a plugin that may not write a task never gets one
+written.
 
 To write one, see [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) and the template in `templates/plugin-hello`.
 

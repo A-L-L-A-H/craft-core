@@ -1,0 +1,13 @@
+{
+  "manifest_version": "0.3",
+  "name": "hang",
+  "version": "0.1.0",
+  "description": "A plugin that never answers, to see what the board does.",
+  "author": { "name": "CraftZero" },
+  "craft_zero": {
+    "capabilities": ["tool"],
+    "permissions": [],
+    "transport": "wasm",
+    "entry": "hang.wasm"
+  }
+}
