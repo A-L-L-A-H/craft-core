@@ -18,7 +18,7 @@
 curl -LsSf https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.sh | sh
 ```
 
-Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.ps1 | iex"`. macOS and Linux also via `brew install craft-core` or `cargo install craft-core`.
+Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.ps1 | iex"`. The installer puts the program in `~/.cargo/bin`.
 
 ## Start
 
@@ -69,6 +69,8 @@ Every part must match. `-` negates: `tag:billing -status:done`. Anything else is
 ## Plugins
 
 A plugin adds to the board without changing it: a plugin is an MCP server, so its tools show up in an agent's list like the board's own, and a plugin can bring a column of its own.
+
+A local plugin runs as a WebAssembly module, so it needs [wasmtime](https://wasmtime.dev) on your `PATH`. The board runs each one in its own process, so a plugin that hangs cannot take the board with it.
 
 ```sh
 craft-core plugin search                      # what the marketplace has
