@@ -29,10 +29,19 @@ jobs:
       - run: cargo build --release --locked
       - run: cargo build --release --locked
         working-directory: ../main
+      # The binary is named after the package, which can differ between the two: a pull
+      # request that renames the program would otherwise measure a file that is not there.
+      - name: Find the binary each side built
+        id: binaries
+        run: |
+          head=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["targets"][0]["name"])')
+          base=$(cd ../main && cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["targets"][0]["name"])')
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
       - run: >
           python3 .github/resources/measure.py
-          --base ../main/target/release/craft-zero ../main/Cargo.lock
-          --head target/release/craft-zero Cargo.lock
+          --base ../main/target/release/${{ steps.binaries.outputs.base }} ../main/Cargo.lock
+          --head target/release/${{ steps.binaries.outputs.head }} Cargo.lock
           --pr ${{ github.event.pull_request.number }}
           > resources.json
       - uses: actions/upload-artifact@v7
