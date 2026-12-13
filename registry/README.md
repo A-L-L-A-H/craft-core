@@ -13,5 +13,9 @@ To publish a plugin:
 tools/publish-plugin.sh <plugin folder> <private key.pem>
 ```
 
-The script signs the module, copies it and its manifest here, and writes the entry to add to
-`index.json`.
+The script signs the module, copies it and its manifest here, and writes the entry into
+`index.json`. Commit what it writes and push: this folder is served by GitHub Pages, and the
+board fetches `index.json` from there.
+
+The key is the publisher's own. Keep it safe: whoever holds it can publish plugins under that
+name, and the board pins the key the first time it sees it.
