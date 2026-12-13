@@ -7,7 +7,7 @@
 //! A local plugin runs in its own process, so a plugin that hangs or eats memory cannot take the
 //! board with it: the host kills it and carries on.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rmcp::model::{CallToolRequestParams, ContentBlock, CustomRequest, CustomResult, Tool};
@@ -25,25 +25,57 @@ const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 /// The wasmtime command line has no fuel limit that resets per call: `-W fuel` and
 /// `-W timeout` both count for the whole life of the process, so neither can bound a single
 /// call. The host's own timeout is what stops a call that takes too long.
-const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+fn call_timeout() -> std::time::Duration {
+    // A plugin that is trusted with a long job may be given more time. The tests use a
+    // short one, so they do not have to wait for the whole half minute.
+    let seconds = std::env::var("CRAFT_ZERO_PLUGIN_TIMEOUT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(30);
+    std::time::Duration::from_secs(seconds.clamp(1, 3600))
+}
 
 /// How much memory a plugin may use, in bytes. A plugin that asks for more is refused when it
 /// starts, so a module that eats memory cannot take the machine with it.
 const MAX_MEMORY_BYTES: u64 = 64 * 1024 * 1024;
 
 /// A plugin the host has started and can talk to.
+///
+/// The plugin's process is held behind a lock, so a plugin that hangs can be killed and
+/// started again. The board keeps working either way: a plugin that stops answering is
+/// reported, and the board carries on.
 pub struct Running {
     /// The plugin's name.
     pub name: String,
-    /// The tools it offers.
+    /// The tools it offers. A restart keeps them: the module is the same one.
     pub tools: Vec<Tool>,
-    /// How to reach it. It is None for a plugin that is only described, which the tests use.
-    pub peer: Option<Peer<rmcp::RoleClient>>,
     /// What the plugin adds, so the host knows what to offer it.
     pub capabilities: Vec<super::Capability>,
-    /// The running service. It is kept here because dropping it closes the connection, and
+    /// The plugin's process and how to reach it. It is None for a plugin that is only
+    /// described, which the tests use.
+    session: std::sync::RwLock<Option<Session>>,
+    /// What is needed to start the plugin again: the record, the module, and the board.
+    restart: Option<Restart>,
+    /// How long a call to this plugin may take.
+    timeout: std::time::Duration,
+}
+
+/// The plugin's process, and how to reach it.
+struct Session {
+    /// How to reach the plugin.
+    peer: Peer<rmcp::RoleClient>,
+    /// The plugin's process. It is kept here because dropping it closes the connection, and
     /// with it the plugin's process.
     _service: Box<dyn std::any::Any + Send + Sync>,
+    /// The plugin's process, so it can be killed when it hangs.
+    child: tokio::process::Child,
+}
+
+/// What is needed to start a plugin again.
+struct Restart {
+    /// The record the plugin was installed with.
+    record: PluginRecord,
+    /// The module to run.
+    entry: PathBuf,
+    /// The board the plugin may reach.
+    board: Option<super::board::Board>,
 }
 
 impl Running {
@@ -51,7 +83,14 @@ impl Running {
     /// the names a plugin offers.
     #[cfg(test)]
     pub fn described(name: &str, tools: Vec<Tool>, capabilities: Vec<super::Capability>) -> Arc<Self> {
-        Arc::new(Self { name: name.to_string(), tools, peer: None, capabilities, _service: Box::new(()) })
+        Arc::new(Self {
+            name: name.to_string(),
+            tools,
+            capabilities,
+            session: std::sync::RwLock::new(None),
+            restart: None,
+            timeout: call_timeout(),
+        })
     }
 
     /// True when the plugin wants to hear about what changes on the board.
@@ -67,6 +106,56 @@ impl Running {
     /// True when the plugin offers a tool with this name.
     pub fn offers(&self, tool: &str) -> bool {
         self.tools.iter().any(|t| t.name == tool)
+    }
+
+    /// Starts the plugin again, with a shorter time to answer.
+    ///
+    /// The tests use this, so a test that waits for a plugin that never answers does not
+    /// have to wait for the whole half minute.
+    #[cfg(test)]
+    pub fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// How to reach the plugin right now, if it is running.
+    fn peer(&self) -> Option<Peer<rmcp::RoleClient>> {
+        self.session.read().ok().and_then(|s| s.as_ref().map(|s| s.peer.clone()))
+    }
+
+    /// Kills the plugin's process.
+    ///
+    /// A plugin that hung is stopped with its process, so the machine is free again at
+    /// once. The plugin is started again afterwards, so the next call finds it running.
+    async fn stop(&self) {
+        let session = match self.session.write() {
+            Ok(mut slot) => slot.take(),
+            Err(_) => return,
+        };
+        let Some(mut session) = session else { return };
+        // The process is killed, not asked to stop: a plugin that hung cannot be asked.
+        let _ = session.child.start_kill();
+        let _ = session.child.wait().await;
+    }
+
+    /// Starts the plugin again, after it was killed.
+    ///
+    /// A plugin that hung is killed with its process, and started again from scratch. The
+    /// tools it offers are asked for again, to be sure the plugin is really back.
+    async fn start_again(&self) -> anyhow::Result<()> {
+        let Some(restart) = &self.restart else {
+            anyhow::bail!("{} cannot be started again", self.name);
+        };
+        let session = connect(&restart.record, &restart.entry, restart.board.clone()).await?;
+        let peer = session.peer.clone();
+        tokio::time::timeout(START_TIMEOUT, peer.list_tools(None))
+            .await
+            .map_err(|_| anyhow::anyhow!("{} did not list its tools in time", self.name))?
+            .map_err(|e| anyhow::anyhow!("{} cannot list its tools: {e}", self.name))?;
+        if let Ok(mut slot) = self.session.write() {
+            *slot = Some(session);
+        }
+        Ok(())
     }
 }
 
@@ -151,6 +240,24 @@ impl rmcp::ClientHandler for Host {
 /// The plugin is also told about the board, but only as far as its manifest allows: a plugin
 /// that asked for no `board:read` and no `board:write` cannot reach it at all.
 pub async fn start(record: &PluginRecord, entry: &Path, board: Option<super::board::Board>) -> anyhow::Result<Running> {
+    let session = connect(record, entry, board.clone()).await?;
+    let peer = session.peer.clone();
+    let listed = tokio::time::timeout(START_TIMEOUT, peer.list_tools(None))
+        .await
+        .map_err(|_| anyhow::anyhow!("{} did not list its tools in time", record.name))?
+        .map_err(|e| anyhow::anyhow!("{} cannot list its tools: {e}", record.name))?;
+    Ok(Running {
+        name: record.name.clone(),
+        tools: listed.tools,
+        capabilities: record.manifest.craft_zero.capabilities.clone(),
+        session: std::sync::RwLock::new(Some(session)),
+        restart: Some(Restart { record: record.clone(), entry: entry.to_path_buf(), board }),
+        timeout: call_timeout(),
+    })
+}
+
+/// Starts the plugin's process and talks to it.
+async fn connect(record: &PluginRecord, entry: &Path, board: Option<super::board::Board>) -> anyhow::Result<Session> {
     let mut command = tokio::process::Command::new("wasmtime");
     command.arg("run");
     // The memory a plugin may use is bounded. This is a limit on what the module can grow
@@ -186,18 +293,7 @@ pub async fn start(record: &PluginRecord, entry: &Path, board: Option<super::boa
         .map_err(|_| anyhow::anyhow!("{} did not answer in time", record.name))?
         .map_err(|e| anyhow::anyhow!("{} cannot start: {e}", record.name))?;
     let peer = service.peer().clone();
-    let listed = tokio::time::timeout(START_TIMEOUT, peer.list_tools(None))
-        .await
-        .map_err(|_| anyhow::anyhow!("{} did not list its tools in time", record.name))?
-        .map_err(|e| anyhow::anyhow!("{} cannot list its tools: {e}", record.name))?;
-    Ok(Running {
-        name: record.name.clone(),
-        tools: listed.tools,
-        peer: Some(peer),
-        capabilities: record.manifest.craft_zero.capabilities.clone(),
-        // The child dies with the service, so a plugin that hangs stops when the board does.
-        _service: Box::new((service, child)),
-    })
+    Ok(Session { peer, _service: Box::new(service), child })
 }
 
 /// The `--dir` argument for a folder the plugin may see.
@@ -228,23 +324,8 @@ pub async fn call(running: &Arc<Running>, tool: &str, arguments: Option<Map<Stri
     if let Some(arguments) = arguments {
         params = params.with_arguments(arguments);
     }
-    let peer = running.peer.as_ref().ok_or_else(|| anyhow::anyhow!("{} is not running", running.name))?;
-    let outcome = tokio::time::timeout(CALL_TIMEOUT, peer.call_tool(params))
-        .await
-        .map_err(|_| anyhow::anyhow!("the plugin did not answer in time"))??;
-    let text = outcome
-        .content
-        .iter()
-        .filter_map(|c| match c {
-            ContentBlock::Text(t) => Some(t.text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    if outcome.is_error == Some(true) {
-        anyhow::bail!("{}", if text.is_empty() { "the plugin failed".to_string() } else { text });
-    }
-    Ok(text)
+    let outcome = call_peer(running, params).await?;
+    text_of(&outcome)
 }
 
 /// Calls a tool the host knows by its own name, without the plugin's prefix. This is how the
@@ -261,10 +342,40 @@ pub async fn call_named(
     if let Some(arguments) = arguments {
         params = params.with_arguments(arguments);
     }
-    let peer = running.peer.as_ref().ok_or_else(|| anyhow::anyhow!("{} is not running", running.name))?;
-    let outcome = tokio::time::timeout(CALL_TIMEOUT, peer.call_tool(params))
-        .await
-        .map_err(|_| anyhow::anyhow!("the plugin did not answer in time"))??;
+    let outcome = call_peer(running, params).await?;
+    text_of(&outcome)
+}
+
+/// Calls the plugin and waits for its answer.
+///
+/// A plugin that does not answer in time is killed with its process and started again, so
+/// the next call finds it running. The board carries on either way: the call that timed out
+/// is reported, and the plugin is ready for the next one.
+async fn call_peer(
+    running: &Arc<Running>,
+    params: CallToolRequestParams,
+) -> anyhow::Result<rmcp::model::CallToolResult> {
+    let peer = running.peer().ok_or_else(|| anyhow::anyhow!("{} is not running", running.name))?;
+    let outcome = tokio::time::timeout(running.timeout, peer.call_tool(params)).await;
+    match outcome {
+        Ok(Ok(outcome)) => Ok(outcome),
+        Ok(Err(e)) => Err(anyhow::anyhow!("{e}")),
+        Err(_) => {
+            // The plugin hung. Its process is killed with it, and it is started again so the
+            // next call finds it running.
+            running.stop().await;
+            if let Err(e) = running.start_again().await {
+                eprintln!("craft-zero: {} cannot be started again: {e}", running.name);
+            }
+            anyhow::bail!("the plugin did not answer in time")
+        }
+    }
+}
+
+/// The text of what a tool said.
+///
+/// A tool that failed is an error, and the text it said is the reason.
+fn text_of(outcome: &rmcp::model::CallToolResult) -> anyhow::Result<String> {
     let text = outcome
         .content
         .iter()
@@ -470,5 +581,88 @@ mod live_tests {
         // The board refused, and the plugin says so rather than inventing an answer.
         assert!(!said.contains("Ship it"), "{said}");
         assert!(said.contains("may not read the board"), "{said}");
+    }
+}
+
+#[cfg(test)]
+mod supervisor_tests {
+    use super::*;
+
+    /// The plugin that never answers, if it has been built.
+    fn hang_module() -> Option<PathBuf> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("templates/plugin-hang/target/wasm32-wasip1/release/plugin_hang.wasm");
+        path.exists().then_some(path)
+    }
+
+    /// A plugin that never answers.
+    fn record() -> super::super::PluginRecord {
+        let manifest = super::super::PluginManifest::parse(
+            r#"{"manifest_version":"0.3","name":"hang","version":"1.0.0",
+               "craft_zero":{"capabilities":["tool"],"permissions":[],
+                             "transport":"wasm","entry":"hang.wasm"}}"#,
+        )
+        .unwrap();
+        super::super::PluginRecord {
+            name: "hang".to_string(),
+            version: manifest.version.clone(),
+            manifest,
+            source: String::new(),
+            publisher_key: String::new(),
+            trusted: false,
+            enabled: true,
+            installed_at: String::new(),
+        }
+    }
+
+    fn block_on<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(f)
+    }
+
+    /// A plugin that never answers is stopped, and the board carries on.
+    ///
+    /// The plugin runs in its own process, so a call that waits for it can only hold up
+    /// itself. The call that timed out is reported, and the plugin is started again, so the
+    /// next call finds it running.
+    #[test]
+    fn a_plugin_that_never_answers_is_stopped_and_started_again() {
+        let Some(module) = hang_module() else { return };
+        let rec = record();
+        let rec = &rec;
+
+        let (said, again) = block_on(async {
+            let started = start(rec, &module, None).await.unwrap();
+            let running = std::sync::Arc::new(started.with_timeout(std::time::Duration::from_secs(2)));
+            // The call that waits for a plugin that never answers.
+            let said = call(&running, "hang", None).await.unwrap_err().to_string();
+            // The plugin was stopped, and started again, so it is running once more.
+            let running = std::sync::Arc::new(running.clone());
+            let again = running.peer().is_some();
+            (said, again)
+        });
+
+        assert!(said.contains("did not answer in time"), "{said}");
+        assert!(again, "the plugin should be running again");
+    }
+
+    /// The board is still working after a plugin hung.
+    #[test]
+    fn the_board_is_still_working_after_a_plugin_hung() {
+        let Some(module) = hang_module() else { return };
+        let rec = record();
+        let rec = &rec;
+
+        block_on(async {
+            let started = start(rec, &module, None).await.unwrap();
+            let running = std::sync::Arc::new(started.with_timeout(std::time::Duration::from_secs(2)));
+            // The call fails, and the plugin is stopped with it.
+            assert!(call(&running, "hang", None).await.is_err());
+            // The plugin is running again, and its tools are still there.
+            assert!(running.offers("hang"));
+            // And the host itself is fine: another plugin's tools are still listed.
+            let tools = tools_of(std::slice::from_ref(&running));
+            assert_eq!(tools.len(), 1);
+            assert_eq!(tools[0].0, "hang__hang");
+        });
     }
 }

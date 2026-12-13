@@ -1,10 +1,11 @@
-## Unreleased
+## 1.3.0
 
 ### New features
 
 - **A plugin reads and writes the board.** A plugin asks the host a question over the same connection the board uses to call its tools, and the host answers: the board's tasks and projects, read and changed, right there. A plugin that asks to write a task writes the board the person is looking at.
 - **A plugin reaches the network, but only where it was allowed to.** A plugin has no network of its own — the host fetches for it, and only for the hosts the manifest named. An address that names a private network is refused whatever the manifest says.
 - **A plugin sees only the folder it was given.** The folder the manifest named is opened for the plugin, and nothing else. A plugin that named no folder sees no folder at all.
+- **A plugin that hangs is stopped and started again.** Its process is killed with the call that waited for it, and the plugin is started again, so the next call finds it running.
 
 ### Fixes
 

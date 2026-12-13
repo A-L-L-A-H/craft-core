@@ -190,7 +190,12 @@ before it is read, so a symbolic link cannot step outside either.
 
 ### Time and memory
 
-A call that takes more than 30 seconds is stopped, and the plugin's process dies with it.
+A call that takes more than 30 seconds is stopped, and the plugin's process is killed with
+it. The plugin is started again afterwards, so the next call finds it running: a plugin that
+hangs costs one call and nothing else.
+
+The time a call may take is set with `CRAFT_ZERO_PLUGIN_TIMEOUT`, in seconds, from 1 to
+3600. It is 30 by default.
 
 The memory a plugin may use is bounded: the board refuses to start a plugin whose module
 would grow past 64 MiB.
@@ -198,6 +203,9 @@ would grow past 64 MiB.
 The `wasmtime` command line has no limit that resets per call — `-W fuel` and `-W timeout`
 both count for the whole life of the process, so neither can bound a single call of a
 long-lived plugin. The board's own timeout is what stops a call that takes too long.
+
+The template in `templates/plugin-hang` is a plugin that never answers, so you can see this
+for yourself.
 
 ## Hearing about changes
 
