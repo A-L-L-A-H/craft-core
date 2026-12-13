@@ -84,7 +84,7 @@ impl TaskOut {
 pub fn export(home: &Home, format: Format, project: Option<&str>, output: Option<&Path>) -> Result<()> {
     if let Net::Joined(host) = Net::load(home) {
         bail!(
-            "This computer uses the board at {host}: run craft-core export on that computer, or craft-core leave first."
+            "This computer uses the board at {host}: run craft-zero export on that computer, or craft-zero leave first."
         );
     }
     let store = home.store()?;
@@ -124,7 +124,7 @@ fn collect(store: &Store, only: Option<&str>, images: &Path) -> Result<Board> {
 }
 
 fn markdown(board: &Board) -> String {
-    let mut md = format!("# CraftCore board\n\nExported {}.\n", short_time(&board.exported_at));
+    let mut md = format!("# CraftZero board\n\nExported {}.\n", short_time(&board.exported_at));
     for p in &board.projects {
         let links: Vec<String> =
             p.project.repos.iter().zip(&p.project.repo_urls).map(|(r, url)| format!("[{r}]({url})")).collect();
@@ -289,7 +289,7 @@ mod tests {
 
         std::fs::write(home.dir.join("network"), "join 192.168.0.12:4242\n").unwrap();
         let err = export(&home, Format::Json, None, Some(&out)).unwrap_err().to_string();
-        assert!(err.contains("192.168.0.12:4242") && err.contains("craft-core leave"), "{err}");
+        assert!(err.contains("192.168.0.12:4242") && err.contains("craft-zero leave"), "{err}");
         assert!(!out.exists());
 
         std::fs::write(home.dir.join("network"), "share\n").unwrap();

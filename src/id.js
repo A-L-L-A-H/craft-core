@@ -31,10 +31,10 @@ const ID = {
     "Tampilkan hanya tugas yang cocok, misalnya tag:bug atau -status:done (f)",
   "Show only human tasks (h)": "Tampilkan hanya tugas manusia (h)",
   "Show only human tasks": "Tampilkan hanya tugas manusia",
-  "Board not reachable — is craft-core running?": "Papan tidak terjangkau — craft-core masih berjalan?",
+  "Board not reachable — is craft-zero running?": "Papan tidak terjangkau — craft-zero masih berjalan?",
 
   // Columns and cards.
-  "Welcome to CraftCore": "Selamat datang di CraftCore",
+  "Welcome to CraftZero": "Selamat datang di CraftZero",
   "Create your first project in the sidebar. Link it to a git repo and agents working in that repo will find it on their own.":
     "Buat proyek pertama Anda di sidebar. Hubungkan ke repo git, lalu agen yang bekerja di repo itu akan menemukannya sendiri.",
   "Show older": "Tampilkan yang lebih lama",
@@ -202,8 +202,8 @@ const ID = {
   "The shared board has {0}": "Papan yang dibagikan versi {0}",
   "Update the shared board from {0} to {1}? It restarts, which takes a few seconds.":
     "Perbarui papan yang dibagikan dari {0} ke {1}? Papan akan restart, butuh beberapa detik.",
-  "CraftCore {0} is installed on the shared board. Restart CraftCore there to use it.":
-    "CraftCore {0} sudah terpasang di papan yang dibagikan. Restart CraftCore di sana untuk memakainya.",
+  "CraftZero {0} is installed on the shared board. Restart CraftZero there to use it.":
+    "CraftZero {0} sudah terpasang di papan yang dibagikan. Restart CraftZero di sana untuk memakainya.",
   "Stop sharing to join another board": "Berhenti membagikan untuk bergabung ke papan lain",
   "The address the sharing computer shows": "Alamat yang ditampilkan komputer yang membagikan",
   "Address of the sharing computer": "Alamat komputer yang membagikan",
@@ -222,14 +222,14 @@ const ID = {
   "or": "atau",
   "Keep this board the same on all your machines through a private git repo you own. Use the same repo on each machine.":
     "Jaga papan ini tetap sama di semua mesin Anda lewat repo git privat milik Anda. Pakai repo yang sama di setiap mesin.",
-  "{0} already has a board. Use it on this machine?\n\nThis machine's current board is kept in craft-core.db.bak.":
-    "{0} sudah punya papan. Memakainya di mesin ini?\n\nPapan saat ini di mesin ini disimpan di craft-core.db.bak.",
+  "{0} already has a board. Use it on this machine?\n\nThis machine's current board is kept in craft-zero.db.bak.":
+    "{0} sudah punya papan. Memakainya di mesin ini?\n\nPapan saat ini di mesin ini disimpan di craft-zero.db.bak.",
   "Replace the board in {0} with this machine's board instead?":
     "Ganti papan di {0} dengan papan dari mesin ini?",
   "This machine and another one both changed the board since the last sync, and boards can't be merged.\n\nKeep THIS machine's board, and overwrite the other one?":
     "Mesin ini dan mesin lain sama-sama mengubah papan sejak sinkronisasi terakhir, dan papan tidak bisa digabung.\n\nPertahankan papan MESIN INI, dan timpa yang lain?",
-  "Take the other machine's board instead? This machine's board is kept in craft-core.db.bak.":
-    "Ambil papan dari mesin lain? Papan mesin ini disimpan di craft-core.db.bak.",
+  "Take the other machine's board instead? This machine's board is kept in craft-zero.db.bak.":
+    "Ambil papan dari mesin lain? Papan mesin ini disimpan di craft-zero.db.bak.",
 
   // Settings.
   "Board": "Papan",
@@ -267,21 +267,21 @@ const ID = {
   "Check for updates": "Periksa pembaruan",
   "Update to {0}": "Perbarui ke {0}",
   "You have {0}": "Anda memakai {0}",
-  "Update CraftCore from {0} to {1}? The board restarts, which takes a few seconds.":
-    "Perbarui CraftCore dari {0} ke {1}? Papan akan restart, butuh beberapa detik.",
+  "Update CraftZero from {0} to {1}? The board restarts, which takes a few seconds.":
+    "Perbarui CraftZero dari {0} ke {1}? Papan akan restart, butuh beberapa detik.",
   "Checking for updates…": "Memeriksa pembaruan…",
-  "CraftCore {0} is out (you have {1}). Download and install it now? The board restarts.":
-    "CraftCore {0} sudah rilis (Anda memakai {1}). Unduh dan pasang sekarang? Papan akan restart.",
-  "CraftCore is up to date ({0})": "CraftCore sudah terbaru ({0})",
-  "CraftCore {0} is out. Run {1} to update; the board restarts by itself.":
-    "CraftCore {0} sudah rilis. Jalankan {1} untuk memperbarui; papan akan restart sendiri.",
-  "CraftCore {0} is out. To update the shared board, run {1} on its computer.":
-    "CraftCore {0} sudah rilis. Untuk memperbarui papan yang dibagikan, jalankan {1} di komputernya.",
+  "CraftZero {0} is out (you have {1}). Download and install it now? The board restarts.":
+    "CraftZero {0} sudah rilis (Anda memakai {1}). Unduh dan pasang sekarang? Papan akan restart.",
+  "CraftZero is up to date ({0})": "CraftZero sudah terbaru ({0})",
+  "CraftZero {0} is out. Run {1} to update; the board restarts by itself.":
+    "CraftZero {0} sudah rilis. Jalankan {1} untuk memperbarui; papan akan restart sendiri.",
+  "CraftZero {0} is out. To update the shared board, run {1} on its computer.":
+    "CraftZero {0} sudah rilis. Untuk memperbarui papan yang dibagikan, jalankan {1} di komputernya.",
   "Can't reach GitHub to check for updates": "Tidak bisa menghubungi GitHub untuk memeriksa pembaruan",
   "Updating…": "Memperbarui…",
-  "Restart CraftCore to finish": "Restart CraftCore untuk menyelesaikan",
-  "CraftCore {0} is installed. Restart CraftCore to use it.":
-    "CraftCore {0} sudah terpasang. Restart CraftCore untuk memakainya.",
+  "Restart CraftZero to finish": "Restart CraftZero untuk menyelesaikan",
+  "CraftZero {0} is installed. Restart CraftZero to use it.":
+    "CraftZero {0} sudah terpasang. Restart CraftZero untuk memakainya.",
 
   // New project dialog.
   "The slug starts each task's key, like api#12.":

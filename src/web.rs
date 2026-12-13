@@ -30,11 +30,11 @@ const ID_JS: &str = include_str!("id.js");
 const LOGO: &[u8] = include_bytes!("logo.png");
 const ICON: &[u8] = include_bytes!("icon.png");
 const CHANGELOG: &str = include_str!("../CHANGELOG.md");
-const MANIFEST: &str = r##"{"name":"CraftCore","start_url":"./","display":"standalone","background_color":"#ffffff","icons":[{"src":"icon.png","sizes":"192x192 512x512","type":"image/png"}]}"##;
+const MANIFEST: &str = r##"{"name":"CraftZero","start_url":"./","display":"standalone","background_color":"#ffffff","icons":[{"src":"icon.png","sizes":"192x192 512x512","type":"image/png"}]}"##;
 
 /// Scripts only from this server, so even a bug in the Markdown renderer cannot run injected script.
 /// The one inline script, which sets the theme before the first paint, runs by its hash.
-const CSP: &str = "default-src 'none'; script-src 'self' 'sha256-B5CFuWLmhtISbJ0cfx2GGVamFpZXX+3H6erotw5ncOE='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+const CSP: &str = "default-src 'none'; script-src 'self' 'sha256-FHVm3yXHt6wDguJhtPRFuEeYFfd+7qjcbf+ra7eL1tQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
                    connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 pub async fn serve(home: Home, open: bool) -> Result<()> {
@@ -44,8 +44,8 @@ pub async fn serve(home: Home, open: bool) -> Result<()> {
     let listener = match TcpListener::bind(SocketAddr::new(guard.address(), port)).await {
         Ok(l) => l,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            if share::is_craft_core(&format!("127.0.0.1:{port}")).await {
-                println!("CraftCore is already running at {url}");
+            if share::is_craft_zero(&format!("127.0.0.1:{port}")).await {
+                println!("CraftZero is already running at {url}");
                 if open {
                     open_board(&url, port);
                 }
@@ -57,7 +57,7 @@ pub async fn serve(home: Home, open: bool) -> Result<()> {
     };
     #[cfg(windows)]
     exit_with_console();
-    println!("CraftCore board at {url}, data in {}", home.dir.display());
+    println!("CraftZero board at {url}, data in {}", home.dir.display());
     match guard.net() {
         Net::Private => {}
         Net::Joined(host) => println!("It also shows the board at {host}."),
@@ -116,7 +116,7 @@ pub async fn serve(home: Home, open: bool) -> Result<()> {
         listener = match listen_again(guard.address(), port).await {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("craft-core: cannot listen on {}: {e}", guard.address());
+                eprintln!("craft-zero: cannot listen on {}: {e}", guard.address());
                 listen_again(home.config.listen, port).await?
             }
         };
@@ -127,7 +127,7 @@ pub async fn serve(home: Home, open: bool) -> Result<()> {
     Ok(())
 }
 
-/// However CraftCore was updated, from Settings, `craft-core update` or a package manager, the board
+/// However CraftZero was updated, from Settings, `craft-zero update` or a package manager, the board
 /// restarts on the new program, keeping its port and data folder. Open pages then reload.
 #[cfg(unix)]
 async fn restart_when_replaced() {
@@ -143,8 +143,8 @@ async fn restart_when_replaced() {
         else {
             continue;
         };
-        println!("CraftCore was updated; restarting the board.");
-        eprintln!("craft-core: updated, but cannot restart: {}", update::restart(&new));
+        println!("CraftZero was updated; restarting the board.");
+        eprintln!("craft-zero: updated, but cannot restart: {}", update::restart(&new));
         return;
     }
 }
@@ -238,7 +238,7 @@ fn router(
             "/manifest.webmanifest",
             get(|| async { ([(header::CONTENT_TYPE, "application/manifest+json")], MANIFEST) }),
         )
-        .route("/api/ping", get(|| async { "craft-core" }))
+        .route("/api/ping", get(|| async { "craft-zero" }))
         .route("/api/update", get(update_status).post(update_now))
         .route(
             "/api/network",
@@ -259,7 +259,7 @@ fn router(
 /// Pages compare it with the version they loaded with, and reload after an update. Set on
 /// the way out, so a joined board's forwarded replies carry this computer's version, not the host's.
 async fn stamp_version(mut res: Response) -> Response {
-    res.headers_mut().insert("x-craft-core-version", HeaderValue::from_static(update::CURRENT));
+    res.headers_mut().insert("x-craft-zero-version", HeaderValue::from_static(update::CURRENT));
     res
 }
 
@@ -461,7 +461,7 @@ async fn protect(State(guard): State<Arc<Guard>>, req: Request, next: Next) -> R
     let mut res = if ok {
         next.run(req).await
     } else {
-        (StatusCode::FORBIDDEN, "craft-core does not answer requests from other sites").into_response()
+        (StatusCode::FORBIDDEN, "craft-zero does not answer requests from other sites").into_response()
     };
     let headers = res.headers_mut();
     headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
@@ -513,7 +513,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f).await.map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
-/// The database file's identity is part of it so a board pulled by `craft-core sync` always reloads.
+/// The database file's identity is part of it so a board pulled by `craft-zero sync` always reloads.
 fn change_token(home: &Home, s: &Store) -> store::Result<String> {
     Ok(format!("{}-{}", s.changes()?, home.db_identity()))
 }
@@ -832,8 +832,8 @@ async fn list_plugins(State(home): Shared) -> Response {
             name: p.name.clone(),
             version: p.version.clone(),
             description: p.manifest.description.clone(),
-            capabilities: p.manifest.craft_core.capabilities.iter().map(|c| format!("{c:?}").to_lowercase()).collect(),
-            permissions: p.manifest.craft_core.permissions.iter().map(|p| p.describe()).collect(),
+            capabilities: p.manifest.craft_zero.capabilities.iter().map(|c| format!("{c:?}").to_lowercase()).collect(),
+            permissions: p.manifest.craft_zero.permissions.iter().map(|p| p.describe()).collect(),
             trusted: p.trusted,
             enabled: p.enabled,
             source: p.source.clone(),
@@ -1179,7 +1179,7 @@ async fn update_now(State(home): Shared) -> Reply {
             tokio::time::sleep(Duration::from_millis(300)).await;
             // Blocking: on Windows it waits for the service to stop this process.
             if let Ok(e) = tokio::task::spawn_blocking(move || update::restart(&exe)).await {
-                eprintln!("craft-core: updated, but cannot restart: {e}");
+                eprintln!("craft-zero: updated, but cannot restart: {e}");
             }
         });
     }
@@ -1211,7 +1211,7 @@ fn open_board(url: &str, port: u16) {
     let app = cfg!(target_os = "macos")
         && port == crate::home::DEFAULT_PORT
         && std::process::Command::new("open")
-            .args(["-a", "CraftCore"])
+            .args(["-a", "CraftZero"])
             .stderr(std::process::Stdio::null())
             .status()
             .is_ok_and(|s| s.success());
@@ -1283,7 +1283,7 @@ mod tests {
         for line in CHANGELOG.lines().filter(|l| l.starts_with("- ")) {
             if let Some(at) = line.find("](https://") {
                 assert!(
-                    line[at..].contains("](https://github.com/A-L-L-A-H/craft-core/"),
+                    line[at..].contains("](https://github.com/A-L-L-A-H/craft-zero/"),
                     "a link in the release notes should point at this repository: {line}"
                 );
             }
@@ -1348,7 +1348,7 @@ mod tests {
 
         // Names, codes and URLs stay as they are: a translated column title would not match
         // the stored value, and a translated URL would be broken.
-        let skip = ["CraftCore", "GitHub", "GitLab", "ID", "P0", "P1", "P2", "P3", "http", "192."];
+        let skip = ["CraftZero", "GitHub", "GitLab", "ID", "P0", "P1", "P2", "P3", "http", "192."];
         for want in wanted {
             if skip.iter().any(|s| want.starts_with(s)) || want.contains("://") {
                 continue;
@@ -1360,7 +1360,7 @@ mod tests {
 
     #[test]
     fn the_page_asks_for_nothing_from_the_root() {
-        // Behind a proxy the board can live under a path, like /craft-core/, so the page, its worker
+        // Behind a proxy the board can live under a path, like /craft-zero/, so the page, its worker
         // and the manifest ask for every file and API path relative to where they were loaded.
         let rooted = |text: &'static str| {
             ["(\"/", "=\"/", ":\"/", ": \"/", ": `/", "? \"/"].into_iter().find_map(|start| {
@@ -1454,7 +1454,7 @@ mod tests {
               "name": "hello",
               "version": "1.0.0",
               "description": "A plugin that says hello.",
-              "craft_core": {
+              "craft_zero": {
                 "capabilities": ["tool"],
                 "permissions": ["board:read"],
                 "transport": "wasm",

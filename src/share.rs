@@ -21,10 +21,10 @@ use crate::home::{DEFAULT_PORT, Home};
 
 pub const FILE: &str = "network";
 
-pub const FOLDER_HEADER: &str = "x-craft-core-folder";
-pub const REPOS_HEADER: &str = "x-craft-core-repos";
-pub const IMAGES_HEADER: &str = "x-craft-core-images";
-pub const COMPUTER_HEADER: &str = "x-craft-core-computer";
+pub const FOLDER_HEADER: &str = "x-craft-zero-folder";
+pub const REPOS_HEADER: &str = "x-craft-zero-repos";
+pub const IMAGES_HEADER: &str = "x-craft-zero-images";
+pub const COMPUTER_HEADER: &str = "x-craft-zero-computer";
 
 /// Larger than any image the board takes.
 const BODY_LIMIT: usize = 32 * 1024 * 1024;
@@ -43,7 +43,7 @@ impl Net {
             "share" => Net::Sharing,
             line => match line.strip_prefix("join ") {
                 Some(host) => Net::Joined(host.trim().to_string()),
-                // config.toml can keep the board on the network for good, as before `craft-core share`.
+                // config.toml can keep the board on the network for good, as before `craft-zero share`.
                 None if !home.config.listen.is_loopback() => Net::Sharing,
                 None => Net::Private,
             },
@@ -74,7 +74,7 @@ pub async fn change(home: &Home, change: Change) -> Result<Net, String> {
     let now = Net::load(home);
     let next = match (change, &now) {
         (Change::On, Net::Joined(host)) => {
-            return Err(format!("This computer uses the board at {host}: run craft-core leave first."));
+            return Err(format!("This computer uses the board at {host}: run craft-zero leave first."));
         }
         (Change::On, _) => Net::Sharing,
         (Change::Off, _) if !home.config.listen.is_loopback() => {
@@ -85,10 +85,10 @@ pub async fn change(home: &Home, change: Change) -> Result<Net, String> {
         }
         (Change::Off, Net::Sharing) | (Change::Leave, Net::Joined(_)) => Net::Private,
         (Change::Off | Change::Leave, _) => now.clone(),
-        (Change::Join(_), Net::Sharing) => return Err("This board is shared: run craft-core share off first.".into()),
+        (Change::Join(_), Net::Sharing) => return Err("This board is shared: run craft-zero share off first.".into()),
         (Change::Join(host), _) => {
             let host = address(&host)?;
-            if !is_craft_core(&host).await {
+            if !is_craft_zero(&host).await {
                 return Err(format!(
                     "No shared board at {host}: share it on that computer first, on the same network."
                 ));
@@ -106,7 +106,7 @@ fn address(host: &str) -> Result<String, String> {
     let host = host.trim().trim_start_matches("http://").trim_end_matches('/');
     if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c)) {
         return Err(format!(
-            "{host:?} isn't an address: pass the one `craft-core share on` printed, like 192.168.0.12."
+            "{host:?} isn't an address: pass the one `craft-zero share on` printed, like 192.168.0.12."
         ));
     }
     let full = match host.parse::<IpAddr>() {
@@ -160,10 +160,10 @@ impl Status {
                 let mut out = String::from("Shared on your network. On another computer, run");
                 out += if self.addresses.len() > 1 { " the line for its network:" } else { ":" };
                 if self.addresses.is_empty() {
-                    out += "\n  craft-core join <this computer's IP address>";
+                    out += "\n  craft-zero join <this computer's IP address>";
                 }
                 for address in &self.addresses {
-                    let _ = write!(out, "\n  craft-core join {address}");
+                    let _ = write!(out, "\n  craft-zero join {address}");
                 }
                 if !self.guests.is_empty() {
                     let guests: Vec<String> = self
@@ -277,12 +277,12 @@ async fn send(host: &str, method: &str, path: &str, headers: &[(&str, &str)], bo
     Ok(Reply { status, headers, body: reader })
 }
 
-pub async fn is_craft_core(host: &str) -> bool {
+pub async fn is_craft_zero(host: &str) -> bool {
     let probe = async {
         let mut reply = send(host, "GET", "/api/ping", &[], b"").await.ok()?;
         let mut body = String::new();
         reply.body.read_to_string(&mut body).await.ok()?;
-        Some(reply.status == 200 && body == "craft-core")
+        Some(reply.status == 200 && body == "craft-zero")
     };
     tokio::time::timeout(Duration::from_secs(2), probe).await.ok().flatten().unwrap_or(false)
 }
@@ -315,7 +315,7 @@ fn computer() -> &'static str {
 }
 
 fn unreachable(host: &str) -> String {
-    format!("The shared board at {host} isn't reachable; run craft-core leave to use this computer's board.")
+    format!("The shared board at {host} isn't reachable; run craft-zero leave to use this computer's board.")
 }
 
 pub async fn forward(host: &str, req: Request) -> Response {
@@ -511,7 +511,7 @@ mod tests {
         assert!(!tmp.path().join(FILE).exists());
 
         std::fs::write(tmp.path().join(FILE), "join 192.168.0.12:4242\n").unwrap();
-        assert!(apply(Change::On).unwrap_err().contains("craft-core leave"));
+        assert!(apply(Change::On).unwrap_err().contains("craft-zero leave"));
         assert_eq!(apply(Change::Off).unwrap(), Net::Joined("192.168.0.12:4242".into()));
         assert_eq!(apply(Change::Leave).unwrap(), Net::Private);
 

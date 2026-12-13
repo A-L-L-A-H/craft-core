@@ -46,15 +46,15 @@ macro_rules! instructions {
 }
 
 const INSTRUCTIONS: &str =
-    instructions!("this", "Without `project`, CraftCore uses the project linked to this folder's git repo.");
+    instructions!("this", "Without `project`, CraftZero uses the project linked to this folder's git repo.");
 const HTTP_INSTRUCTIONS: &str =
-    instructions!("their", "Over HTTP CraftCore can't see your folder, so pass `project` (see list_projects).");
+    instructions!("their", "Over HTTP CraftZero can't see your folder, so pass `project` (see list_projects).");
 
 const NO_PROJECTS: &str = "There are no projects yet. Create one with create_project.";
 
 pub async fn serve(home: Home) -> Result<()> {
     let ctx = Ctx::at(home.clone(), std::env::current_dir().unwrap_or_default());
-    let server = CraftCore::plain(Arc::new(ctx));
+    let server = CraftZero::plain(Arc::new(ctx));
     // The plugins run before the agent connects, so its first tool list already has them.
     for running in crate::plugin::start_all(&home).await {
         server.with_plugin(running);
@@ -62,7 +62,7 @@ pub async fn serve(home: Home) -> Result<()> {
     serve_stdio(server).await
 }
 
-/// `craft-core add`: a create_task call from the terminal, with the reply an agent gets.
+/// `craft-zero add`: a create_task call from the terminal, with the reply an agent gets.
 pub async fn add(home: Home, args: CreateTaskArgs) -> Result<String, String> {
     add_at(home, std::env::current_dir().unwrap_or_default(), args).await
 }
@@ -72,7 +72,7 @@ async fn add_at(home: Home, folder: PathBuf, args: CreateTaskArgs) -> Result<Str
     // As for an agent's call: a computer that joined a shared board adds the task there.
     if let Net::Joined(host) = Net::load(&ctx.home) {
         let client =
-            ClientConfig::new(Default::default(), Implementation::new("craft-core", env!("CARGO_PKG_VERSION")));
+            ClientConfig::new(Default::default(), Implementation::new("craft-zero", env!("CARGO_PKG_VERSION")));
         let CreateTaskArgs { title, description, project, tags, status, human, priority, waits_on } = args;
         let texts = [
             ("title", Some(title)),
@@ -99,9 +99,9 @@ async fn add_at(home: Home, folder: PathBuf, args: CreateTaskArgs) -> Result<Str
 #[cfg(unix)]
 use crate::stdio::serve as serve_stdio;
 
-/// Windows can't replace a running program, so there an agent's `craft-core mcp` keeps its version.
+/// Windows can't replace a running program, so there an agent's `craft-zero mcp` keeps its version.
 #[cfg(not(unix))]
-async fn serve_stdio(server: CraftCore) -> Result<()> {
+async fn serve_stdio(server: CraftZero) -> Result<()> {
     use rmcp::ServiceExt;
     let service = server.serve(rmcp::transport::stdio()).await?;
     service.waiting().await?;
@@ -114,14 +114,14 @@ pub fn http_service(
     home: Home,
     shutdown: CancellationToken,
     running: Vec<Arc<crate::plugin::runtime::Running>>,
-) -> StreamableHttpService<CraftCore, LocalSessionManager> {
+) -> StreamableHttpService<CraftZero, LocalSessionManager> {
     let images = home.images();
     let ctx =
         Arc::new(Ctx { home, cwd: None, repos: Vec::new(), remotes: Vec::new(), images, host: Default::default() });
     let config = StreamableHttpServerConfig::default().disable_allowed_hosts().with_cancellation_token(shutdown);
     // rmcp makes a server per session, and for some requests; the tool list is built once. The
     // plugins run in the board's own process, so every session sees the same ones.
-    let server = Arc::new(CraftCore::plain(ctx));
+    let server = Arc::new(CraftZero::plain(ctx));
     for plugin in running {
         server.with_plugin(plugin);
     }
@@ -139,7 +139,7 @@ struct Ctx {
 }
 
 impl Ctx {
-    /// For a process that sees the folder itself, like `craft-core mcp`.
+    /// For a process that sees the folder itself, like `craft-zero mcp`.
     fn at(home: Home, cwd: PathBuf) -> Self {
         let (repos, remotes) = git_repos(&cwd);
         let images = home.images();
@@ -180,7 +180,7 @@ impl Ctx {
         let msg = match (self.cwd.as_ref().map(|c| c.display()), self.repos.first(), known.is_empty()) {
             (_, None, true) => NO_PROJECTS.to_string(),
             (None, ..) => {
-                format!("Pass `project` (one of: {known}); over HTTP CraftCore cannot see which folder you work in.")
+                format!("Pass `project` (one of: {known}); over HTTP CraftZero cannot see which folder you work in.")
             }
             (Some(cwd), Some(repo), false) => format!(
                 "No project is linked to {repo} (the git remote of {cwd}). Pass `project` (one of: {known}), \
@@ -250,7 +250,7 @@ fn git_repos(dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
 }
 
 #[derive(Clone)]
-pub struct CraftCore {
+pub struct CraftZero {
     ctx: Arc<Ctx>,
     tool_router: ToolRouter<Self>,
     /// The plugins that are running, and the tools they brought.
@@ -259,7 +259,7 @@ pub struct CraftCore {
     plugin_peers: Arc<std::sync::RwLock<Vec<Arc<crate::plugin::runtime::Running>>>>,
 }
 
-impl CraftCore {
+impl CraftZero {
     /// A board with no plugins running.
     fn plain(ctx: Arc<Ctx>) -> Self {
         Self { ctx, tool_router: Self::tools(), plugin_tools: Default::default(), plugin_peers: Default::default() }
@@ -418,7 +418,7 @@ struct NextTaskArgs {
     filter: Option<String>,
 }
 
-impl CraftCore {
+impl CraftZero {
     /// Drops rmcp's `$schema` line and the `null` of optional fields: agents read this list in
     /// every session, so each byte counts.
     fn tools() -> ToolRouter<Self> {
@@ -444,7 +444,7 @@ impl CraftCore {
 }
 
 #[tool_router]
-impl CraftCore {
+impl CraftZero {
     async fn run(&self, f: impl FnOnce(&Ctx, &Store) -> store::Result<String> + Send + 'static) -> CallToolResult {
         self.run_for(&Extensions::default(), f).await
     }
@@ -750,7 +750,7 @@ impl CraftCore {
 // Serve the router built once in `tools()`; by default the macro builds a new,
 // untrimmed one for every request.
 #[tool_handler(router = self.tool_router)]
-impl ServerHandler for CraftCore {
+impl ServerHandler for CraftZero {
     /// Checked on every call, so agents already running switch boards when this computer joins or leaves.
     async fn call_tool(
         &self,
@@ -799,12 +799,12 @@ impl ServerHandler for CraftCore {
 
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().build())
-            .with_server_info(Implementation::new("craft-core", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("craft-zero", env!("CARGO_PKG_VERSION")))
             .with_instructions(if self.ctx.cwd.is_some() { INSTRUCTIONS } else { HTTP_INSTRUCTIONS })
     }
 }
 
-/// What the create_task tool does, for `craft-core add` too.
+/// What the create_task tool does, for `craft-zero add` too.
 fn create_task(ctx: &Ctx, store: &Store, args: CreateTaskArgs) -> store::Result<String> {
     let CreateTaskArgs { title, description, project, tags, status, human, priority, waits_on } = args;
     let project = ctx.project(store, project.as_deref())?;
@@ -944,7 +944,7 @@ mod tests {
 
     const STATELESS: &str = "2026-07-28";
 
-    /// The client side of a `craft-core mcp` on stdio.
+    /// The client side of a `craft-zero mcp` on stdio.
     struct Agent {
         lines: Lines<BufReader<ReadHalf<DuplexStream>>>,
         write: WriteHalf<DuplexStream>,
@@ -952,7 +952,7 @@ mod tests {
 
     impl Agent {
         fn start(home: Home, folder: &std::path::Path) -> Self {
-            let server = CraftCore::plain(Arc::new(Ctx::at(home, folder.into())));
+            let server = CraftZero::plain(Arc::new(Ctx::at(home, folder.into())));
             let (ours, theirs) = tokio::io::duplex(1 << 16);
             tokio::spawn(async move { server.serve(tokio::io::split(theirs)).await.unwrap().waiting().await });
             let (read, write) = tokio::io::split(ours);
@@ -1049,13 +1049,13 @@ mod tests {
         dir
     }
 
-    /// The arguments as `craft-core add` passes them.
+    /// The arguments as `craft-zero add` passes them.
     fn parsed(args: Value) -> CreateTaskArgs {
         serde_json::from_value(args).unwrap()
     }
 
     #[test]
-    fn craft_core_add_puts_a_task_in_the_project_of_the_folders_repo_and_replies_as_create_task_does() {
+    fn craft_zero_add_puts_a_task_in_the_project_of_the_folders_repo_and_replies_as_create_task_does() {
         block_on(async {
             let (_dir, home, _) = board();
             home.store().unwrap().link_repo("api", "acme/api").unwrap();
@@ -1080,7 +1080,7 @@ mod tests {
     }
 
     #[test]
-    fn craft_core_add_refuses_what_create_task_refuses_in_the_same_words() {
+    fn craft_zero_add_refuses_what_create_task_refuses_in_the_same_words() {
         block_on(async {
             let (_dir, home, _) = board();
             let folder = checkout("git@github.com:acme/web.git");
@@ -1102,7 +1102,7 @@ mod tests {
     }
 
     #[test]
-    fn on_a_computer_that_joined_craft_core_add_puts_the_task_on_the_shared_board() {
+    fn on_a_computer_that_joined_craft_zero_add_puts_the_task_on_the_shared_board() {
         block_on(async {
             let (_host_dir, host, _) = board();
             host.store().unwrap().link_repo("api", "acme/api").unwrap();
@@ -1473,7 +1473,7 @@ mod tests {
 
     #[test]
     fn create_task_and_update_task_take_an_optional_priority() {
-        let router = CraftCore::tools();
+        let router = CraftZero::tools();
         for tool in ["create_task", "update_task"] {
             let route = router.map.values().find(|r| r.attr.name == tool).unwrap();
             let schema = &route.attr.input_schema;
@@ -1484,7 +1484,7 @@ mod tests {
 
     #[test]
     fn update_task_takes_an_optional_comment_and_escalation_and_the_tool_list_keeps_ten_tools() {
-        let router = CraftCore::tools();
+        let router = CraftZero::tools();
         assert_eq!(router.map.len(), 10);
         let route = router.map.values().find(|r| r.attr.name == "update_task").unwrap();
         let schema = &route.attr.input_schema;

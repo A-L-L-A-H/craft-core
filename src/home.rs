@@ -12,19 +12,19 @@ use crate::store::{self, ImagesOf, Store};
 
 pub const DEFAULT_PORT: u16 = 4242;
 
-const CONFIG_TEMPLATE: &str = r#"# CraftCore settings.
+const CONFIG_TEMPLATE: &str = r#"# CraftZero settings.
 
 # Port for the board at http://localhost:<port>.
 port = 4242
 
 # Address the board listens on. 127.0.0.1 keeps it on this machine. Use
-# "0.0.0.0" to open it from other devices, for example when CraftCore runs on a
+# "0.0.0.0" to open it from other devices, for example when CraftZero runs on a
 # Raspberry Pi with no screen. There are no logins: anyone who can reach the
 # port can read and change the board, and use its MCP endpoint.
 listen = "127.0.0.1"
 
 # Also serve MCP over HTTP at http://localhost:<port>/mcp, for agents
-# that cannot start `craft-core mcp` themselves.
+# that cannot start `craft-zero mcp` themselves.
 mcp_http = true
 
 # Names a reverse proxy on this machine passes the board on under, like
@@ -38,12 +38,12 @@ mcp_http = true
 "#;
 
 const GITIGNORE: &str = "\
-# SQLite temporary files; craft-core sync makes sure craft-core.db is complete without them.
-craft-core.db-journal
-craft-core.db-wal
-craft-core.db-shm
+# SQLite temporary files; craft-zero sync makes sure craft-zero.db is complete without them.
+craft-zero.db-journal
+craft-zero.db-wal
+craft-zero.db-shm
 # Local to this machine.
-craft-core.lock
+craft-zero.lock
 *.bak
 # Plugins run on this computer, so they are not carried to the others.
 plugins/
@@ -93,11 +93,17 @@ impl Home {
         if let Some(dir) = flag {
             return Ok(dir);
         }
-        if let Some(dir) = std::env::var_os("CRAFT_CORE_HOME").filter(|v| !v.is_empty()) {
+        if let Some(dir) = std::env::var_os("CRAFT_ZERO_HOME").filter(|v| !v.is_empty()) {
             return Ok(PathBuf::from(dir));
         }
-        let home = dirs::home_dir().context("cannot find your home folder; set CRAFT_CORE_HOME")?;
-        Ok(home.join("craft-core"))
+        let home = dirs::home_dir().context("cannot find your home folder; set CRAFT_ZERO_HOME")?;
+        // A board made before the rename stays where it is: the old folder holds the tasks,
+        // and moving them without being asked would break every script that points at it.
+        let old = home.join("craft-core");
+        if !home.join("craft-zero").exists() && old.exists() {
+            return Ok(old);
+        }
+        Ok(home.join("craft-zero"))
     }
 
     pub fn open(dir: PathBuf) -> Result<Self> {
@@ -106,7 +112,7 @@ impl Home {
         write_if_missing(&dir.join(".gitignore"), GITIGNORE)?;
 
         let mut home = Self { dir, config: Config::default() };
-        // During a pull, config.toml can be missing or another machine's, until craft-core sync puts it back.
+        // During a pull, config.toml can be missing or another machine's, until craft-zero sync puts it back.
         let lock = home.lock_shared()?;
         let path = home.dir.join("config.toml");
         // Holding the lock, this can only be left by a sync that died during a pull.
@@ -124,15 +130,21 @@ impl Home {
     }
 
     pub fn db_path(&self) -> PathBuf {
-        self.dir.join("craft-core.db")
+        // A board made before the rename keeps its database file: the tasks in it are the
+        // user's, and renaming the file would break the board they have open.
+        let old = self.dir.join("craft-core.db");
+        if old.exists() && !self.dir.join("craft-zero.db").exists() {
+            return old;
+        }
+        self.dir.join("craft-zero.db")
     }
 
-    /// Where `craft-core sync` keeps this machine's config.toml during a pull; git ignores `*.bak`.
+    /// Where `craft-zero sync` keeps this machine's config.toml during a pull; git ignores `*.bak`.
     pub fn config_aside(&self) -> PathBuf {
         self.dir.join("config.toml.bak")
     }
 
-    /// Changes when the database file itself is replaced, as `craft-core sync` does
+    /// Changes when the database file itself is replaced, as `craft-zero sync` does
     /// when it pulls, so the board reloads even if the pulled change counter
     /// happens to equal the old one.
     pub fn db_identity(&self) -> u64 {
@@ -157,7 +169,7 @@ impl Home {
         (self.db_identity(), change_counter(&self.db_path()))
     }
 
-    /// Callers keep it for one operation only, so a database replaced by `craft-core sync`
+    /// Callers keep it for one operation only, so a database replaced by `craft-zero sync`
     /// is picked up on the next one. The shared lock lets sync wait for it to finish.
     pub fn store(&self) -> store::Result<Store> {
         Store::open(&self.db_path(), self.lock_shared()?)
@@ -174,16 +186,16 @@ impl Home {
                 }
                 Err(TryLockError::WouldBlock) => {
                     return Err(store::Error::Busy(
-                        "craft-core sync is updating the board; try again in a moment".into(),
+                        "craft-zero sync is updating the board; try again in a moment".into(),
                     ));
                 }
                 Err(TryLockError::Error(e)) if unsupported(&e) => {
                     static WARN: std::sync::Once = std::sync::Once::new();
-                    WARN.call_once(|| eprintln!("craft-core: {NO_LOCKS}"));
+                    WARN.call_once(|| eprintln!("craft-zero: {NO_LOCKS}"));
                     return Ok(None);
                 }
                 Err(TryLockError::Error(e)) => {
-                    return Err(store::Error::Invalid(format!("cannot lock craft-core.lock: {e}")));
+                    return Err(store::Error::Invalid(format!("cannot lock craft-zero.lock: {e}")));
                 }
             }
         }
@@ -208,7 +220,7 @@ impl Home {
     }
 
     /// Where the plugins live: their manifests, their modules, and the values the user gave them.
-    /// Local to this computer, so `craft-core sync` leaves it out.
+    /// Local to this computer, so `craft-zero sync` leaves it out.
     #[allow(dead_code)]
     pub fn plugins(&self) -> PathBuf {
         self.dir.join("plugins")
@@ -240,12 +252,12 @@ impl Home {
         match lock.lock() {
             Ok(()) => Ok(Some(lock)),
             Err(e) if unsupported(&e) => Ok(None),
-            Err(e) => Err(e).context("cannot lock craft-core.lock"),
+            Err(e) => Err(e).context("cannot lock craft-zero.lock"),
         }
     }
 
     fn lock_file(&self) -> Result<File> {
-        let path = self.dir.join("craft-core.lock");
+        let path = self.dir.join("craft-zero.lock");
         OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -275,7 +287,7 @@ fn editor_command(editor: Option<&Path>, file: &Path) -> Result<Command, String>
     Ok(cmd)
 }
 
-/// Some filesystems (exFAT, network shares) have no file locks: CraftCore goes on without.
+/// Some filesystems (exFAT, network shares) have no file locks: CraftZero goes on without.
 fn unsupported(e: &io::Error) -> bool {
     #[cfg(unix)]
     if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::ENOLCK)) {
@@ -320,11 +332,11 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::rename(&partial, path)
 }
 
-/// SQLite's file change counter, 4 bytes at offset 24 of craft-core.db. With CraftCore's rollback journal
+/// SQLite's file change counter, 4 bytes at offset 24 of craft-zero.db. With CraftZero's rollback journal
 /// and normal locking, every commit from any process bumps it; in WAL mode or with exclusive
 /// locking it wouldn't, and a reader waiting on changes would hear of them only when its wait
 /// ends. It's read on the caller's thread: 28 bytes of a file the system has cached cost less
-/// than handing them to a helper thread. None if it can't be read, as while craft-core sync swaps the
+/// than handing them to a helper thread. None if it can't be read, as while craft-zero sync swaps the
 /// file: then the board is read to find out.
 pub(crate) fn change_counter(db: &Path) -> Option<[u8; 4]> {
     use std::io::Read;
@@ -344,7 +356,7 @@ mod tests {
         let home = Home::open(dir.clone()).unwrap();
         assert!(dir.join("config.toml").exists());
         assert!(dir.join(".gitignore").exists());
-        assert!(dir.join("craft-core.db").exists());
+        assert!(dir.join("craft-zero.db").exists());
         assert_eq!(home.config.port, DEFAULT_PORT);
         assert!(home.config.mcp_http);
         assert!(home.config.listen.is_loopback());

@@ -286,8 +286,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "craft-core"
-version = "1.0.2"
+name = "craft-zero"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "axum",

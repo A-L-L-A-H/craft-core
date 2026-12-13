@@ -1,6 +1,6 @@
-# Contributing to CraftCore
+# Contributing to CraftZero
 
-CraftCore is small on purpose: every change is weighed by how light and fast it keeps the board, and how few tokens it costs agents.
+CraftZero is small on purpose: every change is weighed by how light and fast it keeps the board, and how few tokens it costs agents.
 
 - **A bug or an idea:** open an issue first for anything bigger than a small fix.
 - **A security problem:** see [SECURITY](SECURITY.md), don't open an issue.
@@ -42,11 +42,11 @@ For a change to the board, try it in a browser, in light and dark mode.
 | `src/mcp.rs` | The MCP tools, over stdio and HTTP |
 | `src/web.rs` | The board's HTTP API, and `/mcp` |
 | `src/index.html`, `src/app.js`, `src/id.js` | The board UI, built into the binary |
-| `src/sync.rs` | `craft-core sync` |
-| `src/share.rs` | `craft-core share`, `join` and `leave` |
-| `src/export.rs` | `craft-core export` |
+| `src/sync.rs` | `craft-zero sync` |
+| `src/share.rs` | `craft-zero share`, `join` and `leave` |
+| `src/export.rs` | `craft-zero export` |
 | `src/push.rs`, `src/sw.js` | Notifications |
-| `src/service.rs` | `craft-core service` |
+| `src/service.rs` | `craft-zero service` |
 
 ## Releases
 

@@ -1,4 +1,4 @@
-//! An agent starts `craft-core mcp` once per session and talks to it over stdin and stdout for
+//! An agent starts `craft-zero mcp` once per session and talks to it over stdin and stdout for
 //! hours or days. When an update replaces the program, this process runs the new one in its
 //! place: same process, same pipes, and the session's handshake handed over, so the agent
 //! keeps its connection and gets the new tools.
@@ -15,12 +15,12 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
-use crate::mcp::CraftCore;
+use crate::mcp::CraftZero;
 use crate::update::{self, Exe};
 
 /// The agent's `initialize` request and `initialized` notification, one line each, then
 /// what it sent that the old program hadn't handled yet.
-const HANDOVER: &str = "CRAFT_CORE_MCP_HANDOVER";
+const HANDOVER: &str = "CRAFT_ZERO_MCP_HANDOVER";
 
 /// The ids of the requests the agent is still waiting on: the program is replaced only when there are
 /// none. Only `read_requests` adds to it, so it can't fill again between its check and the handover.
@@ -56,7 +56,7 @@ impl Head {
     }
 }
 
-pub async fn serve(server: CraftCore) -> Result<()> {
+pub async fn serve(server: CraftZero) -> Result<()> {
     let handover = std::env::var_os(HANDOVER).map(OsStringExt::into_vec).unwrap_or_default();
     let (handshake, unread) = split_handover(&handover);
     let (input, mut to_server) = tokio::io::duplex(1 << 16);
@@ -125,7 +125,7 @@ async fn read_requests(
                 let (unread, _) = agent.get_ref().get_ref();
                 handover.extend_from_slice(&unread.get_ref()[unread.position() as usize..]);
                 let e = update::exec(new, Some((HANDOVER, OsStr::from_bytes(&handover))));
-                eprintln!("craft-core: updated, but cannot restart: {e}");
+                eprintln!("craft-zero: updated, but cannot restart: {e}");
                 exe = None;
             }
         }

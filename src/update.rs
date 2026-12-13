@@ -1,4 +1,4 @@
-//! Uses `curl` and `sh` (PowerShell on Windows), which every system has, so CraftCore
+//! Uses `curl` and `sh` (PowerShell on Windows), which every system has, so CraftZero
 //! needs no HTTP client of its own.
 
 #[cfg(unix)]
@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
-const RELEASES: &str = "https://github.com/A-L-L-A-H/craft-core/releases/latest/download";
+const RELEASES: &str = "https://github.com/A-L-L-A-H/craft-zero/releases/latest/download";
 
-/// A CraftCore from Homebrew asks Homebrew: a release reaches it hours later, once its tests pass,
-/// and until then `brew upgrade craft-core` has nothing to install.
-const HOMEBREW_FORMULA: &str = "https://formulae.brew.sh/api/formula/craft-core.json";
+/// A CraftZero from Homebrew asks Homebrew: a release reaches it hours later, once its tests pass,
+/// and until then `brew upgrade craft-zero` has nothing to install.
+const HOMEBREW_FORMULA: &str = "https://formulae.brew.sh/api/formula/craft-zero.json";
 
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -25,7 +25,7 @@ const SERVICE_STOP: Duration = Duration::from_secs(10);
 static LATEST: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
 
 fn releases() -> String {
-    std::env::var("CRAFT_CORE_RELEASES_URL").unwrap_or_else(|_| RELEASES.into())
+    std::env::var("CRAFT_ZERO_RELEASES_URL").unwrap_or_else(|_| RELEASES.into())
 }
 
 fn curl(url: &str) -> Option<Vec<u8>> {
@@ -45,7 +45,7 @@ pub fn latest(now: bool) -> Option<String> {
         Some(_) => curl(HOMEBREW_FORMULA).and_then(|body| homebrew_version(&body)),
         None => curl(&format!("{}/dist-manifest.json", releases())).and_then(|body| {
             let manifest: serde_json::Value = serde_json::from_slice(&body).ok()?;
-            let release = manifest["releases"].as_array()?.iter().find(|r| r["app_name"] == "craft-core")?;
+            let release = manifest["releases"].as_array()?.iter().find(|r| r["app_name"] == "craft-zero")?;
             release["app_version"].as_str().map(String::from)
         }),
     };
@@ -73,7 +73,7 @@ pub fn install() -> Result<PathBuf, String> {
     let exe = program().map_err(|e| e.to_string())?;
     let dir = install_dir(&exe)?;
     let ext = if cfg!(windows) { "ps1" } else { "sh" };
-    let script = curl(&format!("{}/craft-core-installer.{ext}", releases())).ok_or("cannot download the installer")?;
+    let script = curl(&format!("{}/craft-zero-installer.{ext}", releases())).ok_or("cannot download the installer")?;
     // Windows can't replace a running program, but can rename it; see `remove_old_exes`.
     let old = old_exe(&exe);
     if cfg!(windows) {
@@ -92,7 +92,7 @@ pub fn install() -> Result<PathBuf, String> {
     Ok(exe)
 }
 
-/// The folder the installer writes `bin/craft-core` into: the one this program came from, unless
+/// The folder the installer writes `bin/craft-zero` into: the one this program came from, unless
 /// Homebrew keeps it.
 fn install_dir(exe: &Path) -> Result<PathBuf, String> {
     if homebrew(exe).is_some() {
@@ -101,25 +101,25 @@ fn install_dir(exe: &Path) -> Result<PathBuf, String> {
     match exe.parent() {
         Some(bin) if bin.file_name().is_some_and(|n| n == "bin") => Ok(bin.parent().unwrap_or(bin).to_path_buf()),
         _ => Err(format!(
-            "CraftCore runs from {}, which the installer can't update; reinstall it with the command in the README",
+            "CraftZero runs from {}, which the installer can't update; reinstall it with the command in the README",
             exe.display()
         )),
     }
 }
 
-pub const BREW_UPGRADE: &str = "brew upgrade craft-core";
-pub const HOMEBREW_UPDATES: &str = "CraftCore came from Homebrew, which updates it: run brew upgrade craft-core";
+pub const BREW_UPGRADE: &str = "brew upgrade craft-zero";
+pub const HOMEBREW_UPDATES: &str = "CraftZero came from Homebrew, which updates it: run brew upgrade craft-zero";
 
-/// Homebrew keeps each version in `<prefix>/Cellar/craft-core/<version>/bin`, and upgrades CraftCore
-/// itself. For a program there, the path that follows upgrades: `<prefix>/opt/craft-core/bin/craft-core`,
+/// Homebrew keeps each version in `<prefix>/Cellar/craft-zero/<version>/bin`, and upgrades CraftZero
+/// itself. For a program there, the path that follows upgrades: `<prefix>/opt/craft-zero/bin/craft-zero`,
 /// as the version's folder goes away with the next upgrade.
 fn homebrew(exe: &Path) -> Option<PathBuf> {
     let bin = exe.parent().filter(|bin| bin.ends_with("bin"))?;
-    let cellar = bin.parent()?.parent().filter(|formula| formula.ends_with("Cellar/craft-core"))?;
-    Some(cellar.parent()?.parent()?.join("opt/craft-core/bin").join(exe.file_name()?))
+    let cellar = bin.parent()?.parent().filter(|formula| formula.ends_with("Cellar/craft-zero"))?;
+    Some(cellar.parent()?.parent()?.join("opt/craft-zero/bin").join(exe.file_name()?))
 }
 
-/// What updates this CraftCore, when that's not CraftCore itself.
+/// What updates this CraftZero, when that's not CraftZero itself.
 pub fn updated_by() -> Option<&'static str> {
     program().ok().and_then(|exe| homebrew(&exe)).map(|_| BREW_UPGRADE)
 }
@@ -139,7 +139,7 @@ fn program() -> std::io::Result<PathBuf> {
     }
 }
 
-/// Named for its version: an agent's `craft-core mcp` can keep an older one running, and locked.
+/// Named for its version: an agent's `craft-zero mcp` can keep an older one running, and locked.
 fn old_exe(exe: &Path) -> PathBuf {
     exe.with_extension(format!("exe.{CURRENT}.old"))
 }
@@ -158,7 +158,7 @@ pub fn remove_old_exes(exe: &Path) {
 
 fn run_installer(script: &[u8], dir: &Path) -> Result<Output, String> {
     // PowerShell runs a script from a file, not from stdin.
-    let file = std::env::temp_dir().join("craft-core-installer.ps1");
+    let file = std::env::temp_dir().join("craft-zero-installer.ps1");
     let mut cmd = if cfg!(windows) {
         std::fs::write(&file, script).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
         let mut ps = Command::new("powershell");
@@ -171,8 +171,8 @@ fn run_installer(script: &[u8], dir: &Path) -> Result<Output, String> {
     };
     let out = (|| {
         let mut child = cmd
-            .env("CRAFT_CORE_INSTALL_DIR", dir)
-            .env("CRAFT_CORE_NO_MODIFY_PATH", "1")
+            .env("CRAFT_ZERO_INSTALL_DIR", dir)
+            .env("CRAFT_ZERO_NO_MODIFY_PATH", "1")
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -219,7 +219,7 @@ pub fn can_restart(home: &Path) -> bool {
     cfg!(unix) || crate::service::is_task_board(home)
 }
 
-/// The program file this process started from. `craft-core update`, the installer, Homebrew or
+/// The program file this process started from. `craft-zero update`, the installer, Homebrew or
 /// `cargo install` replace it with a new file, and a running process keeps the old one, so
 /// each long-running process watches for that and runs the new program in its place.
 #[cfg(unix)]
@@ -289,15 +289,15 @@ mod tests {
     #[test]
     fn removes_only_old_programs() {
         let tmp = tempfile::tempdir().unwrap();
-        let keep = ["craft-core.exe", "craft-core.exe.bak", "other.exe.old", "craft-core.old"];
-        for f in keep.iter().chain(&["craft-core.exe.0.2.1.old", "craft-core.exe.0.3.0.old"]) {
+        let keep = ["craft-zero.exe", "craft-zero.exe.bak", "other.exe.old", "craft-zero.old"];
+        for f in keep.iter().chain(&["craft-zero.exe.0.2.1.old", "craft-zero.exe.0.3.0.old"]) {
             std::fs::write(tmp.path().join(f), "").unwrap();
         }
-        remove_old_exes(&tmp.path().join("craft-core.exe"));
+        remove_old_exes(&tmp.path().join("craft-zero.exe"));
         let mut left: Vec<_> =
             std::fs::read_dir(tmp.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         left.sort();
-        assert_eq!(left, ["craft-core.exe", "craft-core.exe.bak", "craft-core.old", "other.exe.old"]);
+        assert_eq!(left, ["craft-zero.exe", "craft-zero.exe.bak", "craft-zero.old", "other.exe.old"]);
     }
 
     #[test]
@@ -305,39 +305,39 @@ mod tests {
     fn homebrew_updates_its_own_copy() {
         let brew = |p: &str| homebrew(Path::new(p)).map(|p| p.display().to_string());
         assert_eq!(
-            brew("/opt/homebrew/Cellar/craft-core/0.4.3/bin/craft-core").as_deref(),
-            Some("/opt/homebrew/opt/craft-core/bin/craft-core")
+            brew("/opt/homebrew/Cellar/craft-zero/0.4.3/bin/craft-zero").as_deref(),
+            Some("/opt/homebrew/opt/craft-zero/bin/craft-zero")
         );
         assert_eq!(
-            brew("/home/linuxbrew/.linuxbrew/Cellar/craft-core/0.4.3_1/bin/craft-core").as_deref(),
-            Some("/home/linuxbrew/.linuxbrew/opt/craft-core/bin/craft-core")
+            brew("/home/linuxbrew/.linuxbrew/Cellar/craft-zero/0.4.3_1/bin/craft-zero").as_deref(),
+            Some("/home/linuxbrew/.linuxbrew/opt/craft-zero/bin/craft-zero")
         );
         for elsewhere in [
-            "/Users/a/.cargo/bin/craft-core",
-            "/opt/homebrew/Cellar/other/1.0/bin/craft-core",
-            "/opt/homebrew/bin/craft-core",
+            "/Users/a/.cargo/bin/craft-zero",
+            "/opt/homebrew/Cellar/other/1.0/bin/craft-zero",
+            "/opt/homebrew/bin/craft-zero",
         ] {
             assert_eq!(brew(elsewhere), None, "{elsewhere}");
         }
 
         let formula =
-            br#"{"name":"craft-core","versions":{"stable":"0.4.4","head":"HEAD","bottle":true},"revision":1}"#;
+            br#"{"name":"craft-zero","versions":{"stable":"0.4.4","head":"HEAD","bottle":true},"revision":1}"#;
         assert_eq!(homebrew_version(formula).as_deref(), Some("0.4.4"), "the version brew upgrade installs");
         assert_eq!(homebrew_version(b"<html>Not Found</html>"), None);
 
-        let refused = install_dir(Path::new("/opt/homebrew/Cellar/craft-core/0.4.3/bin/craft-core")).unwrap_err();
-        assert!(refused.contains("run brew upgrade craft-core"), "{refused}");
-        assert_eq!(install_dir(Path::new("/Users/a/.cargo/bin/craft-core")), Ok(PathBuf::from("/Users/a/.cargo")));
-        assert!(install_dir(Path::new("/Users/a/Downloads/craft-core")).is_err());
+        let refused = install_dir(Path::new("/opt/homebrew/Cellar/craft-zero/0.4.3/bin/craft-zero")).unwrap_err();
+        assert!(refused.contains("run brew upgrade craft-zero"), "{refused}");
+        assert_eq!(install_dir(Path::new("/Users/a/.cargo/bin/craft-zero")), Ok(PathBuf::from("/Users/a/.cargo")));
+        assert!(install_dir(Path::new("/Users/a/Downloads/craft-zero")).is_err());
 
         // A service and a restart run the link Homebrew moves to each new version.
         let tmp = tempfile::tempdir().unwrap();
-        let exe = tmp.path().join("Cellar/craft-core/0.4.3/bin/craft-core");
+        let exe = tmp.path().join("Cellar/craft-zero/0.4.3/bin/craft-zero");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, "").unwrap();
         let real = tmp.path().canonicalize().unwrap();
-        assert_eq!(lasting(exe), real.join("opt/craft-core/bin/craft-core"));
-        let cargo = tmp.path().join("craft-core");
+        assert_eq!(lasting(exe), real.join("opt/craft-zero/bin/craft-zero"));
+        let cargo = tmp.path().join("craft-zero");
         assert_eq!(lasting(cargo.clone()), cargo);
     }
 
@@ -372,10 +372,11 @@ mod updater_tests {
             return;
         };
         let manifest: serde_json::Value = serde_json::from_slice(&body).expect("the manifest is not valid JSON");
+        // The release under the old name is still the latest one for a while, so both count.
         let release = manifest["releases"]
             .as_array()
-            .and_then(|r| r.iter().find(|r| r["app_name"] == "craft-core"))
-            .expect("the manifest has no craft-core release");
+            .and_then(|r| r.iter().find(|r| r["app_name"] == "craft-zero" || r["app_name"] == "craft-core"))
+            .expect("the manifest has no craft-zero release");
         let version = release["app_version"].as_str().expect("the release has no version");
         assert!(!version.is_empty());
         // The release the board finds is the one it is running, unless it is older.

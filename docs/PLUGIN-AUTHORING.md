@@ -21,7 +21,7 @@ The module lands in `target/wasm32-wasip1/release/plugin_hello.wasm`. Put it bes
 and install the folder:
 
 ```sh
-craft-core plugin install path/to/plugin-hello
+craft-zero plugin install path/to/plugin-hello
 ```
 
 The plugin speaks MCP over its standard input and output, one JSON-RPC message per line. It
@@ -46,7 +46,7 @@ The manifest says what the plugin adds and what it wants. It lives beside the mo
   "version": "1.0.0",
   "description": "Sync tasks with GitHub issues",
   "author": { "name": "Someone", "url": "https://example.com" },
-  "craft_core": {
+  "craft_zero": {
     "capabilities": ["tool"],
     "permissions": ["board:read", "board:write", { "net": ["api.github.com"] }],
     "transport": "wasm",
@@ -102,7 +102,7 @@ The script signs the module with a P-256 key, copies the module and its manifest
 
 The signature is over the module's digest. The board checks the digest and the signature before
 it keeps a plugin, and pins the publisher's key the first time it sees it. A publisher whose key
-changed is refused, until `craft-core plugin trust <name> --reset` says otherwise. So a
+changed is refused, until `craft-zero plugin trust <name> --reset` says otherwise. So a
 marketplace that is broken or tampered with cannot hand the board a plugin that passes.
 
 ## What a plugin cannot do
