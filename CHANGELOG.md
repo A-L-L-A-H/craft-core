@@ -1,3 +1,9 @@
+## 1.4.1
+
+### Fixes
+
+- **A field can be set when the task is made.** A task could hold a field a plugin brought, but only after it was made: the new task's own fields were dropped on the floor.
+
 ## 1.4.0
 
 ### New features
