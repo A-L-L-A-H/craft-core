@@ -357,3 +357,29 @@ mod tests {
         assert_eq!(restart_args(args(&["--no-open"]).into_iter()), args(&["--no-open"]));
     }
 }
+
+#[cfg(test)]
+mod updater_tests {
+    use super::*;
+
+    /// The release the board points at must answer, or the updater never knows there is
+    /// a new version. The check runs against the live release, so it is skipped when
+    /// the machine has no network.
+    #[test]
+    fn the_release_the_board_points_at_answers() {
+        let Some(body) = curl(&format!("{}/dist-manifest.json", releases())) else {
+            eprintln!("no network; skipping");
+            return;
+        };
+        let manifest: serde_json::Value = serde_json::from_slice(&body).expect("the manifest is not valid JSON");
+        let release = manifest["releases"]
+            .as_array()
+            .and_then(|r| r.iter().find(|r| r["app_name"] == "craft-core"))
+            .expect("the manifest has no craft-core release");
+        let version = release["app_version"].as_str().expect("the release has no version");
+        assert!(!version.is_empty());
+        // The release the board finds is the one it is running, unless it is older.
+        assert!(!newer(version), "{version} is not newer than itself");
+        assert!(!newer(CURRENT) || version == CURRENT, "the board is behind its own release");
+    }
+}
