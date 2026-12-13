@@ -476,6 +476,9 @@ pub struct PluginManifest {
     pub description: String,
     #[serde(default)]
     pub author: Author,
+    /// What the plugin needs to run. The key was `craft_core` before the rename, and a plugin
+    /// published then still names it that way, so both are read.
+    #[serde(alias = "craft_core")]
     pub craft_zero: CraftZero,
     /// The values the user fills in, keyed by name.
     #[serde(default)]
@@ -680,6 +683,21 @@ mod tests {
     fn a_manifest_without_the_craft_zero_part_is_not_a_plugin() {
         let err = PluginManifest::parse(r#"{"name": "x", "version": "1.0.0"}"#).unwrap_err();
         assert!(err.to_string().contains("not valid"));
+    }
+
+    /// A plugin published before the rename names its part `craft_core`, and it still installs.
+    #[test]
+    fn a_manifest_from_before_the_rename_still_installs() {
+        let m = manifest(
+            r#"{
+              "manifest_version": "0.3",
+              "name": "old",
+              "version": "1.0.0",
+              "craft_core": { "transport": "wasm", "entry": "old.wasm", "capabilities": ["tool"] }
+            }"#,
+        );
+        assert_eq!(m.craft_zero.entry, "old.wasm");
+        assert_eq!(m.craft_zero.capabilities, [Capability::Tool]);
     }
 
     /// A board with a store, for the tests that need one.
