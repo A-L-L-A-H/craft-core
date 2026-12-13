@@ -1,4 +1,4 @@
-# Publishes the release to crates.io, so `cargo install craft-core` gets it too. dist runs
+# Publishes the release to crates.io, so `cargo install craft-zero` gets it too. dist runs
 # this from release.yml once the GitHub release is up. crates.io trusted publishing
 # signs in with GitHub's OIDC token: there's no crates.io token to store.
 name: Publish to crates.io
@@ -21,8 +21,8 @@ jobs:
       - id: check
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if curl -fsS -A "craft-core release" "https://crates.io/api/v1/crates/craft-core-board/$version" > /dev/null; then
-            echo "craft-core-board $version is already on crates.io"
+          if curl -fsS -A "craft-zero release" "https://crates.io/api/v1/crates/craft-zero/$version" > /dev/null; then
+            echo "craft-zero $version is already on crates.io"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi

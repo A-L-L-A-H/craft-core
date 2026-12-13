@@ -1,6 +1,6 @@
-//! Web Push: when an agent escalates a task, this computer's CraftCore tells each browser here that
+//! Web Push: when an agent escalates a task, this computer's CraftZero tells each browser here that
 //! turned notifications on, even with no board page open. The push carries nothing. The
-//! browser's service worker wakes up and asks this CraftCore for the tasks, so nothing about them
+//! browser's service worker wakes up and asks this CraftZero for the tasks, so nothing about them
 //! goes through the push service of the browser's maker. Each request is signed with this
 //! computer's VAPID key (ES256) and sent with curl, which the updater already uses.
 
@@ -21,16 +21,16 @@ use crate::home::Home;
 use crate::share::{self, Net};
 use crate::store::{self, Error};
 
-/// The key and the browsers, in the data folder. craft-core sync leaves it out, with its temporary
+/// The key and the browsers, in the data folder. craft-zero sync leaves it out, with its temporary
 /// copy: another computer with these browsers would push each escalation a second time, and
 /// the key is this one's.
 pub const FILE: &str = "push.json";
 
-/// Who the push services can contact about these requests: CraftCore, not the person using it.
-const SUBJECT: &str = "https://github.com/A-L-L-A-H/craft-core";
+/// Who the push services can contact about these requests: CraftZero, not the person using it.
+const SUBJECT: &str = "https://github.com/A-L-L-A-H/craft-zero";
 
 /// How often the board checks for new escalations on its own board while a browser wants them.
-/// Each check reads craft-core.db's 4-byte change counter; only a change opens the board.
+/// Each check reads craft-zero.db's 4-byte change counter; only a change opens the board.
 const WATCH_EVERY: Duration = Duration::from_secs(2);
 
 /// Escalations kept for a browser that hasn't fetched them, as when it's asleep.
@@ -260,7 +260,7 @@ impl Push {
     fn warn(&self, endpoint: &str, why: &str) {
         let service = origin(endpoint).unwrap_or_default();
         if lock(&self.warned).insert(format!("{service} {why}")) {
-            eprintln!("craft-core: cannot notify a browser through {service}: {why}");
+            eprintln!("craft-zero: cannot notify a browser through {service}: {why}");
         }
     }
 }
@@ -307,7 +307,7 @@ fn curl_args(endpoint: &str, auth: &str) -> Vec<String> {
         "-H",
         "Urgency: high",
         "-H",
-        "Topic: craft-core",
+        "Topic: craft-zero",
         "-H",
         "Content-Type:",
         "-H",
@@ -440,7 +440,7 @@ pub async fn watch(push: Arc<Push>, home: Home, shutdown: CancellationToken) {
         if !changed {
             continue;
         }
-        // A read that fails, as while craft-core sync holds the board, is tried again next time.
+        // A read that fails, as while craft-zero sync holds the board, is tried again next time.
         let Some(now) = escalated_now(&home).await else { continue };
         if let (Follow::Own(stamp), Some(s)) = (&mut follow, seen) {
             *stamp = Some(s);
@@ -504,7 +504,7 @@ mod tests {
         assert!(args.contains(&"-g".to_string()), "{args:?}");
         assert!(has(["--proto", "=https"]) && has(["--data-binary", ""]));
         for header in
-            ["TTL: 86400", "Urgency: high", "Topic: craft-core", "Content-Type:", "Authorization: vapid t=x, k=y"]
+            ["TTL: 86400", "Urgency: high", "Topic: craft-zero", "Content-Type:", "Authorization: vapid t=x, k=y"]
         {
             assert!(has(["-H", header]), "{header}");
         }

@@ -34,7 +34,7 @@ pub fn set_remote(home: &Home, url: &str, prompt: bool) -> Result<String> {
     let url = url.trim().trim_end_matches('/');
     if url.is_empty() {
         bail!(
-            "Paste the URL of a git repository, like https://github.com/you/craft-core-data or https://gitlab.com/you/craft-core-data"
+            "Paste the URL of a git repository, like https://github.com/you/craft-zero-data or https://gitlab.com/you/craft-zero-data"
         );
     }
     // Git would read it as an option, like --upload-pack, which runs a command.
@@ -122,19 +122,19 @@ pub fn sync(home: &Home, keep: Option<Keep>, prompt: bool) -> Result<String> {
     let Some((remote, _)) = remote(dir)? else {
         bail!(
             "Sync isn't set up yet. Create an empty private repo, on GitHub or GitLab for example, then press the \
-             sync button on the board and paste its URL, or run:\n  craft-core sync --repo <url>"
+             sync button on the board and paste its URL, or run:\n  craft-zero sync --repo <url>"
         );
     };
     git(&["fetch", "--quiet", "--prune", &remote])?;
 
     // Wait for open connections to finish and keep new ones out while the
     // database is staged. The lock is held only while git reads or replaces
-    // craft-core.db, never across a commit (hooks, signing prompts) or the network.
+    // craft-zero.db, never across a commit (hooks, signing prompts) or the network.
     let note = {
         let lock = home.lock_exclusive()?;
         Store::open(&home.db_path(), None)?.settle()?;
         // This machine's settings, and what it does on the network, stay here. A config.toml already
-        // in the board stays too: taking it out would delete the file on machines with an older CraftCore
+        // in the board stays too: taking it out would delete the file on machines with an older CraftZero
         // when they pull, and a Pi would forget its listen.
         // push.json and its temporary copy hold this computer's push key and browsers.
         let (share, push) = (format!(":(exclude){}", crate::share::FILE), format!(":(exclude){}*", crate::push::FILE));
@@ -142,10 +142,10 @@ pub fn sync(home: &Home, keep: Option<Keep>, prompt: bool) -> Result<String> {
         if lock.is_some() { String::new() } else { format!("\n{NO_LOCKS}") }
     };
     if !git_ok(&["diff", "--cached", "--quiet"]) {
-        let message = format!("craft-core sync from {}", crate::home::hostname());
+        let message = format!("craft-zero sync from {}", crate::home::hostname());
         // A machine where git doesn't know the user yet still syncs.
         let named = git_ok(&["config", "user.email"]);
-        let anonymous = ["-c", "user.name=CraftCore", "-c", "user.email=craft-core@localhost"];
+        let anonymous = ["-c", "user.name=CraftZero", "-c", "user.email=craft-zero@localhost"];
         let mut args: Vec<&str> = if named { vec![] } else { anonymous.to_vec() };
         args.extend(["commit", "--quiet", "--message", &message]);
         git(&args)?;
@@ -173,7 +173,7 @@ pub fn sync(home: &Home, keep: Option<Keep>, prompt: bool) -> Result<String> {
             }
             _ => bail!(
                 "{remote} has several branches ({}), and none is {branch}, so it's not clear which holds \
-                 the board. Sync with an empty repo, or one used only by CraftCore.",
+                 the board. Sync with an empty repo, or one used only by CraftZero.",
                 others.join(", ")
             ),
         }
@@ -211,8 +211,8 @@ pub fn sync(home: &Home, keep: Option<Keep>, prompt: bool) -> Result<String> {
             return Err(Diverged {
                 message: format!(
                     "{what} Keep one side:\n  \
-                     craft-core sync --keep-remote  use the board in {upstream} here (this machine's is kept in craft-core.db.bak)\n  \
-                     craft-core sync --keep-local   overwrite {upstream} with this machine's board"
+                     craft-zero sync --keep-remote  use the board in {upstream} here (this machine's is kept in craft-zero.db.bak)\n  \
+                     craft-zero sync --keep-local   overwrite {upstream} with this machine's board"
                 ),
                 first,
             }
@@ -224,10 +224,10 @@ pub fn sync(home: &Home, keep: Option<Keep>, prompt: bool) -> Result<String> {
         }
         (_, _, Some(Keep::Remote)) => {
             replace(home, || {
-                std::fs::copy(home.db_path(), dir.join("craft-core.db.bak")).context("cannot back up craft-core.db")?;
+                std::fs::copy(home.db_path(), dir.join("craft-zero.db.bak")).context("cannot back up craft-zero.db")?;
                 git(&["reset", "--quiet", "--hard", "@{upstream}"])
             })?;
-            format!("Took the board from {upstream}; this machine's old board is in craft-core.db.bak.")
+            format!("Took the board from {upstream}; this machine's old board is in craft-zero.db.bak.")
         }
     };
     Ok(format!("{done}{note}"))
@@ -235,10 +235,10 @@ pub fn sync(home: &Home, keep: Option<Keep>, prompt: bool) -> Result<String> {
 
 fn replace<T>(home: &Home, pull: impl FnOnce() -> Result<T>) -> Result<()> {
     let _lock = home.lock_exclusive()?;
-    // Rolls back a write a crashed process left in craft-core.db-journal, which SQLite
+    // Rolls back a write a crashed process left in craft-zero.db-journal, which SQLite
     // would otherwise apply to the pulled file.
     Store::open(&home.db_path(), None)?.settle()?;
-    // A board an older CraftCore synced has a config.toml in it, which a pull could change, delete, or
+    // A board an older CraftZero synced has a config.toml in it, which a pull could change, delete, or
     // stop at. This machine's own steps aside, so git never sees it, and comes back as it was. If
     // this process dies first, it waits on disk for Home::open or the next pull.
     let config = home.dir.join("config.toml");
@@ -308,10 +308,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (_, b) = two_machines(tmp.path());
         assert!(b.store().unwrap().list_projects().unwrap().is_empty());
-        let bak = Store::open(&b.dir.join("craft-core.db.bak"), None).unwrap();
+        let bak = Store::open(&b.dir.join("craft-zero.db.bak"), None).unwrap();
         assert_eq!(bak.list_projects().unwrap()[0].slug, "local");
         let old = git(&b.dir, false, &["log", "-1", "--format=%s", "HEAD@{1}"]).unwrap();
-        assert!(old.starts_with("craft-core sync from"));
+        assert!(old.starts_with("craft-zero sync from"));
     }
 
     #[test]
@@ -323,7 +323,7 @@ mod tests {
         drop(db);
         sync(&a, None, false).unwrap();
 
-        let newer = "saved by a newer version of CraftCore";
+        let newer = "saved by a newer version of CraftZero";
         assert!(sync(&b, None, false).unwrap_err().to_string().contains(newer));
         let db = rusqlite::Connection::open(b.db_path()).unwrap();
         let version: String =
@@ -370,9 +370,9 @@ mod tests {
         if !git_ok(dir, false, &["diff", "--cached", "--quiet"]) {
             git(&[
                 "-c",
-                "user.name=CraftCore",
+                "user.name=CraftZero",
                 "-c",
-                "user.email=craft-core@localhost",
+                "user.email=craft-zero@localhost",
                 "commit",
                 "--quiet",
                 "-m",
@@ -385,7 +385,7 @@ mod tests {
         git(&["push", "--quiet", "--set-upstream", "origin", "HEAD"]);
     }
 
-    /// A Pi on the network whose board an older CraftCore synced, config.toml and all.
+    /// A Pi on the network whose board an older CraftZero synced, config.toml and all.
     fn older_pi(tmp: &Path) -> (std::path::PathBuf, Home) {
         let remote = tmp.join("remote.git");
         git(tmp, false, &["init", "--quiet", "--bare", remote.to_str().unwrap()]).unwrap();
@@ -396,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pi_on_an_older_craft_core_keeps_its_listen() {
+    fn a_pi_on_an_older_craft_zero_keeps_its_listen() {
         let tmp = tempfile::tempdir().unwrap();
         let (remote, pi) = older_pi(tmp.path());
         let laptop = machine(&tmp.path().join("laptop"), &remote);
@@ -429,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn config_toml_from_an_older_craft_core_stays_there() {
+    fn config_toml_from_an_older_craft_zero_stays_there() {
         let tmp = tempfile::tempdir().unwrap();
         let (laptop, pi) = two_machines(tmp.path());
         // The first sync adds it to the board, the second changes it.
@@ -473,14 +473,14 @@ mod tests {
 
     #[test]
     fn urls() {
-        let ssh = "git@github.com:you/craft-core-data.git";
-        let https = "https://github.com/you/craft-core-data.git";
-        assert_eq!(candidates("you/craft-core-data"), [ssh, https]);
-        assert_eq!(candidates("github.com/you/craft-core-data.git"), [ssh, https]);
-        assert_eq!(candidates("https://github.com/you/craft-core-data"), ["https://github.com/you/craft-core-data"]);
+        let ssh = "git@github.com:you/craft-zero-data.git";
+        let https = "https://github.com/you/craft-zero-data.git";
+        assert_eq!(candidates("you/craft-zero-data"), [ssh, https]);
+        assert_eq!(candidates("github.com/you/craft-zero-data.git"), [ssh, https]);
+        assert_eq!(candidates("https://github.com/you/craft-zero-data"), ["https://github.com/you/craft-zero-data"]);
         assert_eq!(candidates(ssh), [ssh]);
-        assert_eq!(candidates("/srv/git/craft-core.git"), ["/srv/git/craft-core.git"]);
-        assert_eq!(candidates("../craft-core.git"), ["../craft-core.git"]);
+        assert_eq!(candidates("/srv/git/craft-zero.git"), ["/srv/git/craft-zero.git"]);
+        assert_eq!(candidates("../craft-zero.git"), ["../craft-zero.git"]);
     }
 
     #[test]

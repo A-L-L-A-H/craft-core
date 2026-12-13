@@ -3,8 +3,8 @@
   "name": "hello",
   "version": "0.1.0",
   "description": "A plugin that says hello, to start from.",
-  "author": { "name": "CraftCore" },
-  "craft_core": {
+  "author": { "name": "CraftZero" },
+  "craft_zero": {
     "capabilities": ["tool"],
     "permissions": [],
     "transport": "wasm",

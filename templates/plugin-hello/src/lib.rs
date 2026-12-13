@@ -10,7 +10,7 @@
 //! cargo build --release --target wasm32-unknown-unknown
 //! ```
 //!
-//! and install it with `craft-core plugin install plugin-hello.wasm`.
+//! and install it with `craft-zero plugin install plugin-hello.wasm`.
 
 use std::io::{BufRead, Write};
 

@@ -5,12 +5,12 @@ use anyhow::{Context, Result, bail};
 
 use crate::home::{Home, output};
 
-const LABEL: &str = "com.github.A-L-L-A-H.craft-core";
-const UNIT: &str = "craft-core.service";
-const TASK: &str = "CraftCore";
+const LABEL: &str = "com.github.A-L-L-A-H.craft-zero";
+const UNIT: &str = "craft-zero.service";
+const TASK: &str = "CraftZero";
 
 pub fn install(home: &Home) -> Result<()> {
-    let exe = crate::update::lasting(std::env::current_exe().context("cannot find the craft-core program")?);
+    let exe = crate::update::lasting(std::env::current_exe().context("cannot find the craft-zero program")?);
     if cfg!(target_os = "macos") {
         install_launchd(home, &exe)
     } else if cfg!(target_os = "linux") {
@@ -19,7 +19,7 @@ pub fn install(home: &Home) -> Result<()> {
         install_task(home, &exe)
     } else {
         bail!(
-            "craft-core service supports macOS, Linux and Windows; start `craft-core --no-open` with your own service manager"
+            "craft-zero service supports macOS, Linux and Windows; start `craft-zero --no-open` with your own service manager"
         )
     }
 }
@@ -32,7 +32,7 @@ pub fn uninstall() -> Result<()> {
     } else if cfg!(windows) {
         uninstall_task()
     } else {
-        bail!("craft-core service supports macOS, Linux and Windows")
+        bail!("craft-zero service supports macOS, Linux and Windows")
     }
 }
 
@@ -105,7 +105,7 @@ fn plist(exe: &Path, dir: &Path, log: &Path) -> String {
 }
 
 fn install_launchd(home: &Home, exe: &Path) -> Result<()> {
-    let log = home_dir()?.join("Library/Logs/craft-core.log");
+    let log = home_dir()?.join("Library/Logs/craft-zero.log");
     let path = plist_path()?;
     std::fs::create_dir_all(path.parent().expect("plist path has a parent"))?;
     let domain = launchd_domain()?;
@@ -114,7 +114,7 @@ fn install_launchd(home: &Home, exe: &Path) -> Result<()> {
     std::fs::write(&path, plist(exe, &home.dir, &log)).with_context(|| format!("cannot write {}", path.display()))?;
     run("launchctl", &["bootstrap", &domain, &path.to_string_lossy()])?;
     println!(
-        "CraftCore now starts at login and is running at http://localhost:{}\nLogs: {}",
+        "CraftZero now starts at login and is running at http://localhost:{}\nLogs: {}",
         home.config.port,
         log.display()
     );
@@ -126,9 +126,9 @@ fn uninstall_launchd() -> Result<()> {
     let _ = Command::new("launchctl").args(["bootout", &format!("{}/{LABEL}", launchd_domain()?)]).output();
     if path.exists() {
         std::fs::remove_file(&path).with_context(|| format!("cannot remove {}", path.display()))?;
-        println!("Removed the CraftCore LaunchAgent; the board no longer starts at login.");
+        println!("Removed the CraftZero LaunchAgent; the board no longer starts at login.");
     } else {
-        println!("The CraftCore LaunchAgent was not installed.");
+        println!("The CraftZero LaunchAgent was not installed.");
     }
     Ok(())
 }
@@ -148,7 +148,7 @@ fn systemd_quote(s: &str) -> String {
 fn unit(exe: &Path, dir: &Path) -> String {
     format!(
         "[Unit]\n\
-         Description=CraftCore board\n\
+         Description=CraftZero board\n\
          After=network.target\n\
          \n\
          [Service]\n\
@@ -171,8 +171,8 @@ fn install_systemd(home: &Home, exe: &Path) -> Result<()> {
     // Restart rather than start, so a changed path or data folder takes effect.
     run("systemctl", &["--user", "restart", UNIT])?;
     println!(
-        "CraftCore now starts at login and is running at http://localhost:{}\n\
-         Logs: journalctl --user -u craft-core\n\
+        "CraftZero now starts at login and is running at http://localhost:{}\n\
+         Logs: journalctl --user -u craft-zero\n\
          To start it at boot without logging in (a board with no screen): sudo loginctl enable-linger $USER",
         home.config.port
     );
@@ -185,9 +185,9 @@ fn uninstall_systemd() -> Result<()> {
     if path.exists() {
         std::fs::remove_file(&path).with_context(|| format!("cannot remove {}", path.display()))?;
         let _ = Command::new("systemctl").args(["--user", "daemon-reload"]).output();
-        println!("Removed the CraftCore service; the board no longer starts at login.");
+        println!("Removed the CraftZero service; the board no longer starts at login.");
     } else {
-        println!("The CraftCore service was not installed.");
+        println!("The CraftZero service was not installed.");
     }
     Ok(())
 }
@@ -203,7 +203,7 @@ fn restart_task() -> Result<()> {
     // takes the processes in it along.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
-    output(&mut cmd).context("cannot restart the CraftCore task")?;
+    output(&mut cmd).context("cannot restart the CraftZero task")?;
     Ok(())
 }
 
@@ -262,7 +262,7 @@ fn account() -> Result<String> {
 
 fn install_task(home: &Home, exe: &Path) -> Result<()> {
     let user = account()?;
-    let xml = std::env::temp_dir().join("craft-core-task.xml");
+    let xml = std::env::temp_dir().join("craft-zero-task.xml");
     // schtasks reads the XML as UTF-16, as the declaration says.
     let utf16: Vec<u8> =
         std::iter::once(0xFEFF).chain(task(exe, &home.dir, &user).encode_utf16()).flat_map(u16::to_le_bytes).collect();
@@ -273,8 +273,8 @@ fn install_task(home: &Home, exe: &Path) -> Result<()> {
     // Restart rather than start, so a changed path or data folder takes effect.
     restart_task()?;
     println!(
-        "CraftCore now starts at login and is running at http://localhost:{}\n\
-         It has no window and no log; to see its errors, run `craft-core service uninstall`, then `craft-core --no-open`.",
+        "CraftZero now starts at login and is running at http://localhost:{}\n\
+         It has no window and no log; to see its errors, run `craft-zero service uninstall`, then `craft-zero --no-open`.",
         home.config.port
     );
     Ok(())
@@ -282,12 +282,12 @@ fn install_task(home: &Home, exe: &Path) -> Result<()> {
 
 fn uninstall_task() -> Result<()> {
     if !task_exists() {
-        println!("The CraftCore task was not installed.");
+        println!("The CraftZero task was not installed.");
         return Ok(());
     }
     let _ = Command::new("schtasks").args(["/end", "/tn", TASK]).output();
     run("schtasks", &["/delete", "/tn", TASK, "/f"])?;
-    println!("Removed the CraftCore task; the board no longer starts at login.");
+    println!("Removed the CraftZero task; the board no longer starts at login.");
     Ok(())
 }
 
@@ -301,22 +301,22 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("agent.plist");
         let text = plist(
-            Path::new("/usr/local/bin/craft-core"),
-            Path::new("/Users/a & b/craft-core"),
+            Path::new("/usr/local/bin/craft-zero"),
+            Path::new("/Users/a & b/craft-zero"),
             Path::new("/tmp/k.log"),
         );
         std::fs::write(&file, &text).unwrap();
         let lint = Command::new("plutil").arg("-lint").arg(&file).output().unwrap();
         assert!(lint.status.success(), "{}", String::from_utf8_lossy(&lint.stdout));
-        assert!(text.contains("/Users/a &amp; b/craft-core"));
+        assert!(text.contains("/Users/a &amp; b/craft-zero"));
     }
 
     #[test]
     fn unit_quotes_paths() {
-        let text = unit(Path::new("/home/pi/.cargo/bin/craft-core"), Path::new("/home/pi/my \"craft-core\" 100%"));
+        let text = unit(Path::new("/home/pi/.cargo/bin/craft-zero"), Path::new("/home/pi/my \"craft-zero\" 100%"));
         assert!(
             text.contains(
-                r#"ExecStart="/home/pi/.cargo/bin/craft-core" --no-open --home "/home/pi/my \"craft-core\" 100%%""#
+                r#"ExecStart="/home/pi/.cargo/bin/craft-zero" --no-open --home "/home/pi/my \"craft-zero\" 100%%""#
             ),
             "{text}"
         );
@@ -326,13 +326,13 @@ mod tests {
     #[test]
     fn task_quotes_paths() {
         let text = task(
-            Path::new(r"C:\Users\a&b\.cargo\bin\craft-core.exe"),
-            Path::new(r"C:\Users\a&b\craft-core"),
+            Path::new(r"C:\Users\a&b\.cargo\bin\craft-zero.exe"),
+            Path::new(r"C:\Users\a&b\craft-zero"),
             r"pc\a&b",
         );
         assert!(
             text.contains(
-                r"<Arguments>--headless &quot;C:\Users\a&amp;b\.cargo\bin\craft-core.exe&quot; --no-open --home &quot;C:\Users\a&amp;b\craft-core&quot;</Arguments>"
+                r"<Arguments>--headless &quot;C:\Users\a&amp;b\.cargo\bin\craft-zero.exe&quot; --no-open --home &quot;C:\Users\a&amp;b\craft-zero&quot;</Arguments>"
             ),
             "{text}"
         );

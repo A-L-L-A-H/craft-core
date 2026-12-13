@@ -4,8 +4,8 @@
       "name": "hello",
       "version": "0.1.0",
       "description": "A plugin that says hello, to start from.",
-      "url": "https://a-l-l-a-h.github.io/craft-core/registry/artifacts/hello-0.1.0.wasm",
-      "manifest_url": "https://a-l-l-a-h.github.io/craft-core/registry/artifacts/hello-0.1.0.json",
+      "url": "https://a-l-l-a-h.github.io/craft-zero/registry/artifacts/hello-0.1.0.wasm",
+      "manifest_url": "https://a-l-l-a-h.github.io/craft-zero/registry/artifacts/hello-0.1.0.json",
       "digest": "7978a3ad94e6728a566d6c15cdb490d43bd217389c0a24b2b41fc887924e9ab8",
       "publisher_key": "03b144fe20a3fe936fb12907aa770e0dbd3e6647e8066ee196b95be86ad2c3e51b",
       "signature": "9Z9fQPmHxzexpbi4OvtuUvB/PdmcB4DqTN1G3/LAIfW9Q0gRpDfChoQo3PLf02oqecNR83WjXO2vNKtF5mkETg=="

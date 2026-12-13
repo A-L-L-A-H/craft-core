@@ -1,36 +1,36 @@
 <p align="center">
-  <a href="https://github.com/A-L-L-A-H/craft-core/actions/workflows/ci.yml"><img src="https://github.com/A-L-L-A-H/craft-core/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/A-L-L-A-H/craft-zero/actions/workflows/ci.yml"><img src="https://github.com/A-L-L-A-H/craft-zero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 <p align="center">
   <a href="README.md">English</a>
 </p>
 
-**CraftCore** adalah papan kerja di peramban Anda sekaligus server MCP dalam satu program 5,4 MB, jadi Anda dan agen coding Anda bisa mengerjakan tugas yang sama. Tanpa akun, tanpa server, tanpa persiapan.
+**CraftZero** adalah papan kerja di peramban Anda sekaligus server MCP dalam satu program 5,4 MB, jadi Anda dan agen coding Anda bisa mengerjakan tugas yang sama. Tanpa akun, tanpa server, tanpa persiapan.
 
 - **papan**, di peramban, untuk Anda;
 - **MCP**, untuk agen Anda: mereka mengambil tugas, memindahkan kartu, mengomentari;
-- **perintah `craft-core`**, untuk terminal dan skrip.
+- **perintah `craft-zero`**, untuk terminal dan skrip.
 
 ## Pasang
 
 ```sh
-curl -LsSf https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.sh | sh
+curl -LsSf https://github.com/A-L-L-A-H/craft-zero/releases/latest/download/craft-zero-installer.sh | sh
 ```
 
-Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.ps1 | iex"`. Installer menaruh programnya di `~/.cargo/bin`.
+Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-zero/releases/latest/download/craft-zero-installer.ps1 | iex"`. Installer menaruh programnya di `~/.cargo/bin`.
 
 ## Jalankan
 
 ```sh
-craft-core
+craft-zero
 ```
 
-Papan terbuka di http://localhost:4242. Dijalankan pertama kali, `~/craft-core` dibuat. `n` tugas baru, `/` atau `⌘K` cari, `f` saring, `⌘↵` simpan.
+Papan terbuka di http://localhost:4242. Dijalankan pertama kali, `~/craft-zero` dibuat. `n` tugas baru, `/` atau `⌘K` cari, `f` saring, `⌘↵` simpan.
 
 ## Papannya
 
-- `craft-core add "Perbaiki redirect login"` menambahkan tugas ke proyek dari repo git folder tersebut; `-p api` memilih proyek.
+- `craft-zero add "Perbaiki redirect login"` menambahkan tugas ke proyek dari repo git folder tersebut; `-p api` memilih proyek.
 - Pilih tugas dengan `⌘`-klik atau seret, lalu pindahkan, beri tag, atau hapus bersama-sama. Ikon daftar menampilkannya sebagai baris, untuk diurutkan dan dikelompokkan.
 - Tandai tugas sebagai Human dan agen akan meninggalkannya untuk Anda. Prioritas P0 sampai P3, yang tinggi lebih dulu, tanpa prioritas dihitung P2.
 - Pindahkan tugas ke proyek lain dan nomornya tetap: `api#12` menjadi `web#12`.
@@ -41,20 +41,20 @@ Papan terbuka di http://localhost:4242. Dijalankan pertama kali, `~/craft-core` 
 ## Agen
 
 ```sh
-craft-core connect
+craft-zero connect
 ```
 
-Menambahkan CraftCore ke Claude Code, Codex, dan Gemini CLI. Atau manual:
+Menambahkan CraftZero ke Claude Code, Codex, dan Gemini CLI. Atau manual:
 
 ```sh
-claude mcp add craft-core --scope user -- craft-core mcp
-codex mcp add craft-core -- craft-core mcp
-gemini mcp add --scope user craft-core craft-core mcp
+claude mcp add craft-zero --scope user -- craft-zero mcp
+codex mcp add craft-zero -- craft-zero mcp
+gemini mcp add --scope user craft-zero craft-zero mcp
 ```
 
-Klien lain: jalankan `craft-core mcp`, atau pakai papan di `http://localhost:4242/mcp`.
+Klien lain: jalankan `craft-zero mcp`, atau pakai papan di `http://localhost:4242/mcp`.
 
-Lalu tanya: *"ambil tugas berikutnya dari craft-core dan kerjakan."* Agen menemukan proyek dari git remote repo-nya, memindahkan kartu ke `doing`, mengomentari selama bekerja, dan di `review` menyebutkan cara melanjutkan.
+Lalu tanya: *"ambil tugas berikutnya dari craft-zero dan kerjakan."* Agen menemukan proyek dari git remote repo-nya, memindahkan kartu ke `doing`, mengomentari selama bekerja, dan di `review` menyebutkan cara melanjutkan.
 
 Satu panggilan `update_task` memindahkan tugas sekaligus menyimpan `comment`-nya, atau tidak menyimpan apa pun. Ke Anda: `status: "review"` dengan `escalated: true`. Ke agen lain: `status: "todo"` dengan komentarnya.
 
@@ -73,10 +73,10 @@ Plugin menambah sesuatu ke papan tanpa mengubahnya: plugin adalah MCP server, ja
 Plugin lokal berjalan sebagai modul WebAssembly, jadi butuh [wasmtime](https://wasmtime.dev) di `PATH` Anda. Board menjalankan setiap plugin di prosesnya sendiri, jadi plugin yang macet tidak bisa menyeret board ikut macet.
 
 ```sh
-craft-core plugin search                      # apa yang ada di marketplace
-craft-core plugin install <folder atau nama>  # pasang satu
-craft-core plugin list                        # apa yang terpasang
-craft-core plugin remove <name>
+craft-zero plugin search                      # apa yang ada di marketplace
+craft-zero plugin install <folder atau nama>  # pasang satu
+craft-zero plugin list                        # apa yang terpasang
+craft-zero plugin remove <name>
 ```
 
 Plugin lokal adalah modul WebAssembly yang dijalankan `wasmtime` di prosesnya sendiri, jadi plugin yang macet tidak bisa menyeret board ikut macet. Board menanyakan apa yang diminta plugin sebelum memasangnya, dan menampilkannya di Pengaturan → Plugin.
@@ -87,9 +87,9 @@ Untuk menulis plugin, lihat [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md)
 
 ## Beberapa komputer
 
-**Bagikan langsung:** `craft-core share on` di satu komputer, `craft-core join <alamat>` di yang lain. Semua orang melihat tugas yang sama. Tanpa login: bagikan hanya di jaringan yang Anda percaya. Sebuah Pi bisa menyimpan papan dengan `craft-core service install`.
+**Bagikan langsung:** `craft-zero share on` di satu komputer, `craft-zero join <alamat>` di yang lain. Semua orang melihat tugas yang sama. Tanpa login: bagikan hanya di jaringan yang Anda percaya. Sebuah Pi bisa menyimpan papan dengan `craft-zero service install`.
 
-**Sinkronkan:** repo git privat milik Anda menjaga papan tetap sama antar mesin. Atur di Pengaturan, atau `craft-core sync --repo <url>`.
+**Sinkronkan:** repo git privat milik Anda menjaga papan tetap sama antar mesin. Atur di Pengaturan, atau `craft-zero sync --repo <url>`.
 
 ## Bereaksi terhadap perubahan
 
@@ -97,17 +97,17 @@ Untuk menulis plugin, lihat [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md)
 
 ## Perintah
 
-`craft-core` memulai papan (`--port`, `--no-open`), `craft-core mcp` adalah server MCP untuk agen, dan `craft-core connect` menambahkan CraftCore ke agen coding yang terpasang di sini.
+`craft-zero` memulai papan (`--port`, `--no-open`), `craft-zero mcp` adalah server MCP untuk agen, dan `craft-zero connect` menambahkan CraftZero ke agen coding yang terpasang di sini.
 
-`craft-core add "<judul>"` menambahkan tugas (`-p`, `-d`, `--tags`, `--priority`, `--status`, `--waits-on`, `--human`).
+`craft-zero add "<judul>"` menambahkan tugas (`-p`, `-d`, `--tags`, `--priority`, `--status`, `--waits-on`, `--human`).
 
-`craft-core share on`/`off` membagikan papan di jaringan Anda, `craft-core join <ip>`/`leave` memakai papan yang dibagikan komputer lain, `craft-core sync` commit lalu pull atau push (`--repo`, `--keep-local`, `--keep-remote`), `craft-core export` mencetak papan (`-f json`, `-p`, `-o`), `craft-core service install`/`uninstall` menjaganya tetap jalan saat login, `craft-core update` memasang rilis terbaru, `craft-core init` membuat folder data.
+`craft-zero share on`/`off` membagikan papan di jaringan Anda, `craft-zero join <ip>`/`leave` memakai papan yang dibagikan komputer lain, `craft-zero sync` commit lalu pull atau push (`--repo`, `--keep-local`, `--keep-remote`), `craft-zero export` mencetak papan (`-f json`, `-p`, `-o`), `craft-zero service install`/`uninstall` menjaganya tetap jalan saat login, `craft-zero update` memasang rilis terbaru, `craft-zero init` membuat folder data.
 
 Semua perintah menerima `--home <dir>`.
 
 ## Pengaturan
 
-Papan ada di `~/craft-core/craft-core.db`, pengaturan di `config.toml`. Pakai folder lain dengan `--home` atau `CRAFT_CORE_HOME`.
+Papan ada di `~/craft-zero/craft-zero.db`, pengaturan di `config.toml`. Pakai folder lain dengan `--home` atau `CRAFT_ZERO_HOME`.
 
 ```toml
 port = 4242
@@ -121,10 +121,10 @@ Di papan: properti tugas yang ditampilkan atau disembunyikan, bahasa (English, B
 
 ## Kredit
 
-CraftCore tumbuh dari [kanzo](https://github.com/emanuele-em/kanzo) karya Emanuele Micheletti. Papan, server MCP, dan seluruh pendekatannya adalah karyanya; repositori ini adalah rebranding dan pembersihannya.
+CraftZero tumbuh dari [kanzo](https://github.com/emanuele-em/kanzo) karya Emanuele Micheletti. Papan, server MCP, dan seluruh pendekatannya adalah karyanya; repositori ini adalah rebranding dan pembersihannya.
 
 ## Lisensi
 
 [AGPL-3.0](LICENSE): pakai, ubah, dan bagikan; kalau Anda menawarkan versi yang diubah lewat jaringan, bagikan juga sumbernya.
 
-<sub>mcp-name: io.github.A-L-L-A-H/craft-core</sub>
+<sub>mcp-name: io.github.A-L-L-A-H/craft-zero</sub>

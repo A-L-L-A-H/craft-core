@@ -23,14 +23,14 @@ pub async fn start_all(home: &Home) -> Vec<std::sync::Arc<runtime::Running>> {
     let store = match home.store() {
         Ok(store) => store,
         Err(e) => {
-            eprintln!("craft-core: cannot read the plugins: {e}");
+            eprintln!("craft-zero: cannot read the plugins: {e}");
             return Vec::new();
         }
     };
     let plugins = match store.plugins().list() {
         Ok(plugins) => plugins,
         Err(e) => {
-            eprintln!("craft-core: cannot read the plugins: {e}");
+            eprintln!("craft-zero: cannot read the plugins: {e}");
             return Vec::new();
         }
     };
@@ -41,7 +41,7 @@ pub async fn start_all(home: &Home) -> Vec<std::sync::Arc<runtime::Running>> {
         }
         match start_one(home, &record).await {
             Ok(plugin) => running.push(plugin),
-            Err(e) => eprintln!("craft-core: {} did not start: {e}", record.name),
+            Err(e) => eprintln!("craft-zero: {} did not start: {e}", record.name),
         }
     }
     running
@@ -49,8 +49,8 @@ pub async fn start_all(home: &Home) -> Vec<std::sync::Arc<runtime::Running>> {
 
 /// Starts one plugin and asks it what it can do.
 async fn start_one(home: &Home, record: &PluginRecord) -> Result<std::sync::Arc<runtime::Running>> {
-    let entry = match record.manifest.craft_core.transport {
-        Transport::Wasm => home.plugin_dir(&record.name).join(&record.manifest.craft_core.entry),
+    let entry = match record.manifest.craft_zero.transport {
+        Transport::Wasm => home.plugin_dir(&record.name).join(&record.manifest.craft_zero.entry),
         Transport::Remote => {
             anyhow::bail!("a plugin from an address needs the network, which this board does not use yet");
         }
@@ -75,7 +75,7 @@ pub fn list(home: &Home) -> Result<()> {
     }
     for plugin in &plugins {
         println!("{}", plugin.summary());
-        for permission in &plugin.manifest.craft_core.permissions {
+        for permission in &plugin.manifest.craft_zero.permissions {
             println!("    wants to {}", permission.describe());
         }
     }
@@ -102,8 +102,8 @@ pub fn install(home: &Home, source: &str, registry: Option<&str>) -> Result<()> 
     std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
 
     // The module the manifest names, copied next to the manifest in the board's own folder.
-    let entry = &manifest.craft_core.entry;
-    if manifest.craft_core.transport == Transport::Wasm {
+    let entry = &manifest.craft_zero.entry;
+    if manifest.craft_zero.transport == Transport::Wasm {
         let from = if path.is_dir() { path.join(entry) } else { path.with_file_name(entry) };
         let size = std::fs::metadata(&from).map(|m| m.len() as usize).unwrap_or(0);
         if size > MAX_MODULE_BYTES {
@@ -144,7 +144,7 @@ pub fn install(home: &Home, source: &str, registry: Option<&str>) -> Result<()> 
 }
 
 /// The marketplace the board looks in when the user names none.
-pub const REGISTRY: &str = "https://A-L-L-A-H.github.io/craft-core/registry/index.json";
+pub const REGISTRY: &str = "https://A-L-L-A-H.github.io/craft-zero/registry/index.json";
 
 /// The marketplace to use: the one the user names, or the default.
 fn registry_url(registry: Option<&str>) -> &str {
@@ -183,7 +183,7 @@ pub fn install_from_registry(home: &Home, registry: &registry::Registry, name: &
         && !known.trusted
     {
         anyhow::bail!(
-            "{}'s publisher changed its key; run `craft-core plugin trust {} --reset` to trust it again",
+            "{}'s publisher changed its key; run `craft-zero plugin trust {} --reset` to trust it again",
             entry.name,
             entry.name
         );
@@ -207,7 +207,7 @@ pub fn install_from_registry(home: &Home, registry: &registry::Registry, name: &
 
     let dir = home.plugin_dir(&manifest.name);
     std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    let module = dir.join(&manifest.craft_core.entry);
+    let module = dir.join(&manifest.craft_zero.entry);
     std::fs::write(&module, &bytes).with_context(|| format!("cannot write {}", module.display()))?;
     let manifest_json =
         serde_json::to_string_pretty(&manifest).map_err(|e| anyhow::anyhow!("this manifest cannot be saved: {e}"))?;
@@ -228,7 +228,7 @@ pub fn install_from_registry(home: &Home, registry: &registry::Registry, name: &
     println!("Installed {} {}.", entry.name, entry.version);
     if first_time {
         println!(
-            "    Its publisher's key is new, so the board pins it. Run `craft-core plugin trust {}` to trust it.",
+            "    Its publisher's key is new, so the board pins it. Run `craft-zero plugin trust {}` to trust it.",
             entry.name
         );
     }
@@ -254,7 +254,7 @@ fn manifest_url(entry: &registry::Entry) -> String {
 fn sync_columns(home: &Home, manifest: &PluginManifest) -> Result<()> {
     let store = home.store()?;
     let wanted: Vec<String> = manifest
-        .craft_core
+        .craft_zero
         .capabilities
         .iter()
         .filter(|c| **c == Capability::Column)
@@ -278,7 +278,7 @@ pub fn column_titles(store: &Store) -> std::collections::BTreeMap<String, String
     let Ok(plugins) = store.plugins().list() else { return titles };
     for plugin in plugins {
         let column = column_name(&plugin.name);
-        let Some(title) = plugin.manifest.craft_core.column_title.as_ref() else { continue };
+        let Some(title) = plugin.manifest.craft_zero.column_title.as_ref() else { continue };
         titles.insert(column, title.clone());
     }
     titles
@@ -429,7 +429,7 @@ pub enum Transport {
 
 /// What the plugin needs to run.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct CraftCore {
+pub struct CraftZero {
     /// What it adds to the board.
     #[serde(default)]
     pub capabilities: Vec<Capability>,
@@ -476,7 +476,7 @@ pub struct PluginManifest {
     pub description: String,
     #[serde(default)]
     pub author: Author,
-    pub craft_core: CraftCore,
+    pub craft_zero: CraftZero,
     /// The values the user fills in, keyed by name.
     #[serde(default)]
     pub user_config: std::collections::BTreeMap<String, UserConfig>,
@@ -493,14 +493,14 @@ pub struct Author {
 }
 
 impl PluginManifest {
-    /// Reads a manifest from its JSON. A manifest that names no `craft_core` is not a plugin.
+    /// Reads a manifest from its JSON. A manifest that names no `craft_zero` is not a plugin.
     pub fn parse(text: &str) -> store::Result<Self> {
         serde_json::from_str(text).map_err(|e| store::Error::Invalid(format!("this manifest is not valid: {e}")))
     }
 
     /// The permissions it asks for, in the order the board shows them.
     pub fn permissions(&self) -> Vec<&Permission> {
-        self.craft_core.permissions.iter().collect()
+        self.craft_zero.permissions.iter().collect()
     }
 }
 
@@ -534,7 +534,7 @@ fn yes() -> bool {
 impl PluginRecord {
     /// How the board lists it: name, version, and where it came from.
     pub fn summary(&self) -> String {
-        let origin = match self.manifest.craft_core.transport {
+        let origin = match self.manifest.craft_zero.transport {
             Transport::Wasm => "wasm",
             Transport::Remote => "remote",
         };
@@ -626,7 +626,7 @@ mod tests {
       "version": "1.0.0",
       "description": "Sync tasks with GitHub issues",
       "author": { "name": "Someone" },
-      "craft_core": {
+      "craft_zero": {
         "capabilities": ["tool", "column"],
         "permissions": ["board:read", "board:write", { "net": ["api.github.com"] }],
         "transport": "wasm",
@@ -642,10 +642,10 @@ mod tests {
         let m = manifest(SAMPLE);
         assert_eq!(m.name, "github-sync");
         assert_eq!(m.version, "1.0.0");
-        assert_eq!(m.craft_core.capabilities, [Capability::Tool, Capability::Column]);
-        assert_eq!(m.craft_core.transport, Transport::Wasm);
-        assert_eq!(m.craft_core.entry, "plugin.wasm");
-        assert_eq!(m.craft_core.permissions.len(), 3);
+        assert_eq!(m.craft_zero.capabilities, [Capability::Tool, Capability::Column]);
+        assert_eq!(m.craft_zero.transport, Transport::Wasm);
+        assert_eq!(m.craft_zero.entry, "plugin.wasm");
+        assert_eq!(m.craft_zero.permissions.len(), 3);
         assert!(m.user_config["github_token"].sensitive);
     }
 
@@ -667,17 +667,17 @@ mod tests {
           "manifest_version": "0.4",
           "name": "future",
           "version": "1.0.0",
-          "craft_core": { "transport": "remote", "entry": "https://a.test/mcp" },
+          "craft_zero": { "transport": "remote", "entry": "https://a.test/mcp" },
           "something_new": { "hello": 1 }
         }"#,
         );
         assert_eq!(m.name, "future");
-        assert_eq!(m.craft_core.transport, Transport::Remote);
-        assert!(m.craft_core.capabilities.is_empty());
+        assert_eq!(m.craft_zero.transport, Transport::Remote);
+        assert!(m.craft_zero.capabilities.is_empty());
     }
 
     #[test]
-    fn a_manifest_without_the_craft_core_part_is_not_a_plugin() {
+    fn a_manifest_without_the_craft_zero_part_is_not_a_plugin() {
         let err = PluginManifest::parse(r#"{"name": "x", "version": "1.0.0"}"#).unwrap_err();
         assert!(err.to_string().contains("not valid"));
     }
@@ -716,7 +716,7 @@ mod tests {
         assert_eq!(listed[0].name, "github-sync");
         assert_eq!(listed[0].version, "1.0.0");
         assert!(!listed[0].trusted);
-        assert_eq!(listed[0].manifest.craft_core.capabilities, [Capability::Tool, Capability::Column]);
+        assert_eq!(listed[0].manifest.craft_zero.capabilities, [Capability::Tool, Capability::Column]);
     }
 
     #[test]
@@ -770,7 +770,7 @@ mod tests {
               "manifest_version": "0.3",
               "name": "review2",
               "version": "1.0.0",
-              "craft_core": {
+              "craft_zero": {
                 "capabilities": ["column"],
                 "permissions": ["board:write"],
                 "transport": "wasm",
@@ -850,7 +850,7 @@ mod tests {
               "name": "hello",
               "version": "1.0.0",
               "description": "A plugin that says hello.",
-              "craft_core": {
+              "craft_zero": {
                 "capabilities": ["tool"],
                 "permissions": [],
                 "transport": "wasm",

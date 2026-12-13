@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in CraftCore does not work as it should.
+description: Something in CraftZero does not work as it should.
 labels: [bug]
 body:
   - type: textarea
@@ -14,14 +14,14 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. craft-core --home /tmp/k
+        1. craft-zero --home /tmp/k
         2. ...
   - type: input
     id: version
     attributes:
-      label: CraftCore version
-      description: The output of `craft-core --version`.
-      placeholder: craft-core 0.1.0
+      label: CraftZero version
+      description: The output of `craft-zero --version`.
+      placeholder: craft-zero 0.1.0
     validations:
       required: true
   - type: input

@@ -13,9 +13,9 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 
-/// The oldest schema version whose CraftCore can still use a database at the latest one.
+/// The oldest schema version whose CraftZero can still use a database at the latest one.
 /// Adding a table or a column with a default leaves older versions working, so a board
-/// synced from a newer CraftCore still opens in an older one. Raise it to the new version
+/// synced from a newer CraftZero still opens in an older one. Raise it to the new version
 /// only for a migration that older code can't live with, like a renamed column.
 const COMPATIBLE_FROM: usize = 4;
 
@@ -281,7 +281,7 @@ pub struct EventPage {
     /// The cursor to pass as `since` next time.
     pub last: String,
     /// The cursor names no event of this board: it was dropped (only the last `events_kept`
-    /// are kept), or the board was replaced, as by `craft-core sync`. Read the board again, then
+    /// are kept), or the board was replaced, as by `craft-zero sync`. Read the board again, then
     /// go on from `last`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reset: bool,
@@ -403,7 +403,7 @@ impl Store {
         // The board and any number of agents share this file; wait instead of failing.
         conn.busy_timeout(Duration::from_secs(5))?;
         // Per connection, not stored in the file. Also turns a WAL database from an
-        // older craft-core back into a rollback-journal one once nothing else has it open.
+        // older craft-zero back into a rollback-journal one once nothing else has it open.
         // `synchronous` stays at SQLite's default FULL, which keeps the file intact
         // when a board loses power.
         conn.pragma_update_and_check(None, "journal_mode", "TRUNCATE", |_| Ok(()))?;
@@ -525,7 +525,7 @@ impl Store {
         }
     }
 
-    /// Writes nothing when up to date, so starting `craft-core mcp` for every agent session
+    /// Writes nothing when up to date, so starting `craft-zero mcp` for every agent session
     /// costs no disk write.
     pub fn migrate(&self) -> Result<()> {
         let meta = |c: &Connection, key: &str| -> rusqlite::Result<Option<usize>> {
@@ -543,13 +543,13 @@ impl Store {
             c.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)", [])?;
             let version = meta(c, "schema_version")?.unwrap_or(0);
             if version > latest {
-                // From a newer CraftCore, maybe synced from another machine: use it as it is
+                // From a newer CraftZero, maybe synced from another machine: use it as it is
                 // when this version can, without touching its schema.
                 if meta(c, "compatible")?.is_some_and(|oldest| oldest <= latest) {
                     return Ok(());
                 }
                 return Err(Error::Invalid(
-                    "this board was saved by a newer version of CraftCore; update this one with `craft-core update`"
+                    "this board was saved by a newer version of CraftZero; update this one with `craft-zero update`"
                         .into(),
                 ));
             }
@@ -763,8 +763,8 @@ impl Store {
         Ok(self.conn.query_row(&format!("SELECT {NOW}"), [], |r| r.get(0))?)
     }
 
-    /// Makes `craft-core.db` complete on its own: rolls back a write that a crashed process
-    /// left half done, and folds in a WAL left by an older craft-core.
+    /// Makes `craft-zero.db` complete on its own: rolls back a write that a crashed process
+    /// left half done, and folds in a WAL left by an older craft-zero.
     pub fn settle(&self) -> Result<()> {
         self.conn.query_row("SELECT count(*) FROM meta", [], |r| r.get::<_, i64>(0))?;
         Ok(())
@@ -1685,7 +1685,7 @@ fn check_image(file: &str) -> Result<()> {
     if valid_image_file(file) {
         Ok(())
     } else {
-        Err(Error::Invalid(format!("{file:?} is not an image CraftCore saved")))
+        Err(Error::Invalid(format!("{file:?} is not an image CraftZero saved")))
     }
 }
 
@@ -2028,7 +2028,7 @@ mod tests {
 
     fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("craft-core.db"), None).unwrap();
+        let store = Store::open(&dir.path().join("craft-zero.db"), None).unwrap();
         store.migrate().unwrap();
         (dir, store)
     }
@@ -2312,7 +2312,7 @@ mod tests {
         assert_eq!(kinds, ["task.moved", "comment.added"]);
 
         // A new connection, as after a restart, finds all of it.
-        let again = Store::open(&dir.path().join("craft-core.db"), None).unwrap();
+        let again = Store::open(&dir.path().join("craft-zero.db"), None).unwrap();
         let task = again.get_task(t.id).unwrap();
         assert_eq!((task.status.as_str(), task.escalated), ("review", true));
         let comments = again.list_comments(t.id).unwrap();
@@ -2677,7 +2677,7 @@ mod tests {
             assert_eq!(titles(&tasks), vec!["d", "archive", "closed", "cut", "zzz"], "{keep:?}");
         }
         s.set_column(CLOSED, true).unwrap();
-        let s = Store::open(&dir.path().join("craft-core.db"), None).unwrap();
+        let s = Store::open(&dir.path().join("craft-zero.db"), None).unwrap();
         for keep in [Some(5), None] {
             let (tasks, _) = s.list_tasks_keeping_done(None, None, keep).unwrap();
             assert_eq!(titles(&tasks), vec!["d", "closed", "archive", "cut", "zzz"], "{keep:?}");
@@ -2720,7 +2720,7 @@ mod tests {
     }
 
     #[test]
-    fn opens_a_board_from_a_newer_craft_core_when_it_can() {
+    fn opens_a_board_from_a_newer_craft_zero_when_it_can() {
         let (_dir, s) = store();
         let set = |version: usize, compatible: usize| {
             s.conn
@@ -2738,7 +2738,7 @@ mod tests {
             s.conn.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0)).unwrap();
         assert_eq!(v, newer.to_string());
         set(newer, newer);
-        assert!(s.migrate().unwrap_err().to_string().contains("craft-core update"));
+        assert!(s.migrate().unwrap_err().to_string().contains("craft-zero update"));
     }
 
     #[test]
@@ -2799,7 +2799,7 @@ mod tests {
     fn an_archived_project_with_an_open_task_shows_again() {
         let (dir, s) = store();
         s.set_column(BACKLOG, true).unwrap();
-        let s = Store::open(&dir.path().join("craft-core.db"), None).unwrap();
+        let s = Store::open(&dir.path().join("craft-zero.db"), None).unwrap();
         let p = s.create_project("api", "", None).unwrap();
         s.set_project_archived("api", true).unwrap();
         let status = |s: &str| TaskPatch { status: Some(s.into()), ..Default::default() };
@@ -3160,7 +3160,7 @@ mod tests {
     #[test]
     fn migration_moves_repos_to_their_own_table() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("craft-core.db");
+        let path = dir.path().join("craft-zero.db");
         {
             let c = Connection::open(&path).unwrap();
             c.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)").unwrap();
@@ -3394,7 +3394,7 @@ mod tests {
         let (dir, s) = store();
         assert_eq!(s.statuses(), STATUSES);
         s.set_column(BACKLOG, true).unwrap();
-        let s = Store::open(&dir.path().join("craft-core.db"), None).unwrap();
+        let s = Store::open(&dir.path().join("craft-zero.db"), None).unwrap();
         assert_eq!(s.statuses(), ["backlog", "todo", "doing", "review", "done"]);
         let api = s.create_project("api", "", None).unwrap();
         let status = |s: &str| TaskPatch { status: Some(s.into()), ..Default::default() };
@@ -3420,7 +3420,7 @@ mod tests {
         let wont = s.create_task(api.id, "wont", "").unwrap();
         assert!(s.move_task(wont.id, "closed", None).is_err(), "no such column until Settings turns it on");
         s.set_column(CLOSED, true).unwrap();
-        let s = Store::open(&dir.path().join("craft-core.db"), None).unwrap();
+        let s = Store::open(&dir.path().join("craft-zero.db"), None).unwrap();
         assert_eq!(s.statuses(), ["todo", "doing", "review", "done", "closed"]);
 
         let waiter = s.create_task_in(api.id, "waiter", waits(&wont.key())).unwrap();
@@ -3454,7 +3454,7 @@ mod tests {
     fn keeps_only_the_newest_closed_tasks() {
         let (dir, s) = store();
         s.set_column(CLOSED, true).unwrap();
-        let s = Store::open(&dir.path().join("craft-core.db"), None).unwrap();
+        let s = Store::open(&dir.path().join("craft-zero.db"), None).unwrap();
         let p = s.create_project("api", "", None).unwrap();
         s.create_task(p.id, "open", "").unwrap();
         for (title, status) in [("c1", "closed"), ("d1", "done"), ("c2", "closed"), ("d2", "done"), ("c3", "closed")] {

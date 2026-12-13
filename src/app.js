@@ -41,7 +41,7 @@ const state = {
 };
 
 // A joined board's page reaches the shared board under remote/. Every URL is relative to the
-// page, so the board also works under a path, like /craft-core/ behind a proxy.
+// page, so the board also works under a path, like /craft-zero/ behind a proxy.
 const base = (board = state.on) => board === "shared" ? "./remote" : ".";
 
 // Slugs are lowercase letters, digits and -, so this never matches a project.
@@ -54,7 +54,7 @@ async function api(method, path, body, board) {
     headers: body ? { "Content-Type": image ? body.type : "application/json" } : {},
     body: image || !body ? body : JSON.stringify(body),
   });
-  noticeVersion(res.headers.get("x-craft-core-version"));
+  noticeVersion(res.headers.get("x-craft-zero-version"));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { data });
   return data;
@@ -90,7 +90,7 @@ const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 let themePreference = readThemePreference();
 
 function readThemePreference() {
-  const saved = localStorageGet("craft-core.theme");
+  const saved = localStorageGet("craft-zero.theme");
   return saved === "light" || saved === "dark" ? saved : "system";
 }
 
@@ -109,14 +109,14 @@ function onSystemThemeChange() {
 if (systemTheme.addEventListener) systemTheme.addEventListener("change", onSystemThemeChange);
 else systemTheme.addListener(onSystemThemeChange);
 window.addEventListener("storage", (e) => {
-  if (e.key === "craft-core.theme" || e.key === null) {
+  if (e.key === "craft-zero.theme" || e.key === null) {
     themePreference = readThemePreference();
     applyTheme();
   }
 });
 $("#settings-theme").addEventListener("change", (e) => {
   themePreference = e.target.value;
-  localStorageSet("craft-core.theme", themePreference);
+  localStorageSet("craft-zero.theme", themePreference);
   applyTheme();
 });
 applyTheme();
@@ -124,7 +124,7 @@ applyTheme();
 // The board's language: a saved choice wins, else the browser's. English is the
 // source strings, so it runs with no dictionary at all.
 const LANG = (() => {
-  const saved = localStorageGet("craft-core.lang");
+  const saved = localStorageGet("craft-zero.lang");
   if (saved === "id" || saved === "en") return saved;
   return (navigator.language || "").toLowerCase().startsWith("id") ? "id" : "en";
 })();
@@ -455,7 +455,7 @@ function setProject(slug, board = state.on) {
     state.board = state.board && { ...state.board, projects: [], tasks: [] };
   }
   state.project = slug;
-  localStorageSet("craft-core.project", (board === "shared" ? "@" : "") + slug);
+  localStorageSet("craft-zero.project", (board === "shared" ? "@" : "") + slug);
   updateHash();
   state.layout = "";
   loadBoard();
@@ -573,7 +573,7 @@ function toggleProjectMenu(p, button) {
   drawRepos(p.repos);
   const rename = el("button", { onclick: () => startRename(p) }, icon("rename"), tr("Rename"));
   // Archive only a project with no open task; Restore any archived project. A board without
-  // archiving, like a shared one on an older CraftCore, sends no archived_at.
+  // archiving, like a shared one on an older CraftZero, sends no archived_at.
   const archived = Boolean(p.archived_at);
   const archive = "archived_at" in p && (archived || !p.open) && el("button", { onclick: () => { closeMenu(); setArchived(p.slug, !archived); } },
     icon(archived ? "restore" : "archive"), archived ? tr("Restore") : tr("Archive"));
@@ -768,7 +768,7 @@ function renderColumns() {
     state.layout = "";
     columns.style.display = "flex";
     columns.replaceChildren(el("div", { class: "empty" },
-      el("h1", {}, tr("Welcome to CraftCore")),
+      el("h1", {}, tr("Welcome to CraftZero")),
       el("p", {}, tr("Create your first project in the sidebar. Link it to a git repo and agents working in that repo will find it on their own.")),
       el("button", { class: "btn primary", onclick: showNewProject }, tr("New project"))));
     return;
@@ -834,16 +834,16 @@ function renderColumns() {
 }
 
 function isList() {
-  return localStorageGet("craft-core.view") === "list";
+  return localStorageGet("craft-zero.view") === "list";
 }
 
 // Only the view on screen is rendered: every refresh would otherwise build both.
 $("#view").addEventListener("click", () => {
-  localStorageSet("craft-core.view", isList() ? "" : "list");
+  localStorageSet("craft-zero.view", isList() ? "" : "list");
   state.layout = "";
   render();
 });
-for (const [select, name] of [[$("#list-sort"), "craft-core.sort"], [$("#list-group"), "craft-core.group"]]) {
+for (const [select, name] of [[$("#list-sort"), "craft-zero.sort"], [$("#list-group"), "craft-zero.group"]]) {
   select.value = localStorageGet(name) || "";
   select.addEventListener("change", () => { localStorageSet(name, select.value); renderColumns(); });
 }
@@ -964,11 +964,11 @@ $("#bulk-delete").addEventListener("click", async () => {
 $("#bulk-clear").addEventListener("click", clearSelection);
 
 function savedFilters() {
-  try { return JSON.parse(localStorageGet("craft-core.filters")) || []; } catch { return []; }
+  try { return JSON.parse(localStorageGet("craft-zero.filters")) || []; } catch { return []; }
 }
 
 function setFilters(filters) {
-  localStorageSet("craft-core.filters", JSON.stringify(filters));
+  localStorageSet("craft-zero.filters", JSON.stringify(filters));
   loadBoard();
 }
 
@@ -1088,20 +1088,20 @@ function isPropertyHidden(property) {
 }
 
 function isHumanOnly() {
-  return localStorageGet("craft-core.humanOnly") === "1" && !isPropertyHidden("human");
+  return localStorageGet("craft-zero.humanOnly") === "1" && !isPropertyHidden("human");
 }
 
 function setHumanOnly(humanOnly) {
-  localStorageSet("craft-core.humanOnly", humanOnly ? "1" : "0");
+  localStorageSet("craft-zero.humanOnly", humanOnly ? "1" : "0");
   render();
 }
 
 function isCollapsed(status) {
-  return localStorageGet(`craft-core.${status}Collapsed`) !== "0";
+  return localStorageGet(`craft-zero.${status}Collapsed`) !== "0";
 }
 
 function setCollapsed(status, collapsed) {
-  localStorageSet(`craft-core.${status}Collapsed`, collapsed ? "1" : "0");
+  localStorageSet(`craft-zero.${status}Collapsed`, collapsed ? "1" : "0");
   showCollapsed();
 }
 
@@ -1315,7 +1315,7 @@ let fresh = null;
 async function newTask(status) {
   const { projects } = state.board;
   if (!projects.length) { toast(tr("Create a project first")); return; }
-  const last = localStorageGet("craft-core.newTaskProject");
+  const last = localStorageGet("craft-zero.newTaskProject");
   const project = state.project !== "all" ? state.project
     : projects.some((p) => p.slug === last) ? last : projects[0].slug;
   try {
@@ -1567,7 +1567,7 @@ function pickTaskProject(slug) {
   $("#p-project .project-pick")?.focus();
   // The task's project now, which an agent may have changed while the menu was open.
   if (!panelTask || slug === panelTask.project) return;
-  localStorageSet("craft-core.newTaskProject", slug);
+  localStorageSet("craft-zero.newTaskProject", slug);
   patchTask({ project: slug });
 }
 
@@ -1618,11 +1618,11 @@ panel.addEventListener("click", async (e) => {
 function setPanelWidth(width, save) {
   panel.style.setProperty("--panel-width", width);
   if (!save) return;
-  localStorageSet("craft-core.panelWidth", width);
+  localStorageSet("craft-zero.panelWidth", width);
   [$("#p-title"), $("#p-desc"), $("#p-comment")].forEach(fit);
 }
 
-setPanelWidth(localStorageGet("craft-core.panelWidth") || "");
+setPanelWidth(localStorageGet("craft-zero.panelWidth") || "");
 $("#p-wide").addEventListener("click", () => setPanelWidth(panel.style.getPropertyValue("--panel-width") === "100vw" ? "" : "100vw", true));
 $("#p-edge").addEventListener("dblclick", () => setPanelWidth("", true));
 $("#p-edge").addEventListener("pointerdown", (down) => {
@@ -2017,7 +2017,7 @@ function schedulePoll() {
 }
 
 // A system notification when an agent escalates a task, even with no board page open: this
-// computer's CraftCore pushes to the board's service worker, sw.js, which shows it. A click brings
+// computer's CraftZero pushes to the board's service worker, sw.js, which shows it. A click brings
 // back the installed app's window, or a board tab, at the task. Turned on per browser.
 let offered = false;
 
@@ -2025,7 +2025,7 @@ let offered = false;
 const canNotify = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && window.isSecureContext;
 
 function notifyOn() {
-  return canNotify() && Notification.permission === "granted" && localStorageGet("craft-core.notify") === "1";
+  return canNotify() && Notification.permission === "granted" && localStorageGet("craft-zero.notify") === "1";
 }
 
 // The installed app's window says so in its address: that's how the service worker tells it
@@ -2049,8 +2049,8 @@ function fromBase64Url(text) {
   return Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 }
 
-// Registers the worker, and this browser with CraftCore. Again on every load while they're on, so
-// CraftCore learns it back if push.json was lost, and a new key or a subscription its push service
+// Registers the worker, and this browser with CraftZero. Again on every load while they're on, so
+// CraftZero learns it back if push.json was lost, and a new key or a subscription its push service
 // refused gets a new subscription.
 async function subscribe() {
   const worker = await navigator.serviceWorker.register("sw.js");
@@ -2102,7 +2102,7 @@ async function setNotifications(on) {
   } else {
     try { await unsubscribe(); } catch {}
   }
-  localStorageSet("craft-core.notify", on ? "1" : "0");
+  localStorageSet("craft-zero.notify", on ? "1" : "0");
   return on;
 }
 
@@ -2114,11 +2114,11 @@ $("#settings-notify").addEventListener("change", async (e) => { e.target.checked
 // shared board's may differ and would bring the offer back on each switch between them.
 function offerNotifications() {
   if (offered || !pageVersion || !canNotify() || Notification.permission === "denied") return;
-  if (localStorageGet("craft-core.notify") !== null) return;
-  if (localStorageGet("craft-core.notifyOffered") === pageVersion || !$("#ask-dialog").hidden) return;
+  if (localStorageGet("craft-zero.notify") !== null) return;
+  if (localStorageGet("craft-zero.notifyOffered") === pageVersion || !$("#ask-dialog").hidden) return;
   // Once a page too, where storage is off, as in some private windows.
   offered = true;
-  localStorageSet("craft-core.notifyOffered", pageVersion);
+  localStorageSet("craft-zero.notifyOffered", pageVersion);
   ask(tr("Get a notification on this computer when an agent escalates a task to you? You can change it in Settings."),
       { yes: tr("Turn on"), no: tr("Not now"), onYes: () => setNotifications(true) });
 }
@@ -2144,12 +2144,12 @@ async function syncNow(keep) {
 async function chooseSide({ first }) {
   const repo = repoName(syncRemote);
   if (first) {
-    if (await ask(tr("{0} already has a board. Use it on this machine?\n\nThis machine's current board is kept in craft-core.db.bak.", repo))) syncNow("remote");
+    if (await ask(tr("{0} already has a board. Use it on this machine?\n\nThis machine's current board is kept in craft-zero.db.bak.", repo))) syncNow("remote");
     else if (await ask(tr("Replace the board in {0} with this machine's board instead?", repo))) syncNow("local");
     return;
   }
   if (await ask(tr("This machine and another one both changed the board since the last sync, and boards can't be merged.\n\nKeep THIS machine's board, and overwrite the other one?"))) syncNow("local");
-  else if (await ask(tr("Take the other machine's board instead? This machine's board is kept in craft-core.db.bak."))) syncNow("remote");
+  else if (await ask(tr("Take the other machine's board instead? This machine's board is kept in craft-zero.db.bak."))) syncNow("remote");
 }
 
 let syncRemote = null;
@@ -2348,7 +2348,7 @@ function openSettings(section = "board") {
   $("#sync-url").value = syncRemote || "";
   $("#sync-create").hidden = !!syncRemote;
   $("#sync-error").hidden = true;
-  $("#settings-version").textContent = state.board ? `CraftCore ${state.board.version}` : "";
+  $("#settings-version").textContent = state.board ? `CraftZero ${state.board.version}` : "";
   showSection(section);
   $("#settings-dialog").hidden = false;
   if (section === "sync") $("#sync-url").focus();
@@ -2413,7 +2413,7 @@ $('.settings-pane[data-section="board"]').append(...["Description", "Priority", 
   // reloads, so every string and <html lang> come back in one piece.
   const pane = $('.settings-pane[data-section="board"]');
   const choose = el("select", { class: "field", style: "width:auto", "aria-label": tr("Language"),
-                                onchange: (e) => { localStorageSet("craft-core.lang", e.target.value); location.reload(); } },
+                                onchange: (e) => { localStorageSet("craft-zero.lang", e.target.value); location.reload(); } },
     el("option", { value: "en" }, "English"), el("option", { value: "id" }, "Bahasa Indonesia"));
   choose.value = LANG;
   pane.insertBefore(el("label", { class: "setting" },
@@ -2509,15 +2509,15 @@ function showUpdate({ current, available, command }, board = "local") {
   }
   const question = board === "shared"
     ? tr("Update the shared board from {0} to {1}? It restarts, which takes a few seconds.", current, available)
-    : tr("Update CraftCore from {0} to {1}? The board restarts, which takes a few seconds.", current, available);
+    : tr("Update CraftZero from {0} to {1}? The board restarts, which takes a few seconds.", current, available);
   button.onclick = async () => { if (await ask(question)) installUpdate(available, board); };
 }
 
-// Homebrew updates a CraftCore it installed, and the board then restarts on the new program by itself.
+// Homebrew updates a CraftZero it installed, and the board then restarts on the new program by itself.
 function howToUpdate(available, command, board = "local") {
   return board === "shared"
-    ? tr("CraftCore {0} is out. To update the shared board, run {1} on its computer.", available, command)
-    : tr("CraftCore {0} is out. Run {1} to update; the board restarts by itself.", available, command);
+    ? tr("CraftZero {0} is out. To update the shared board, run {1} on its computer.", available, command)
+    : tr("CraftZero {0} is out. Run {1} to update; the board restarts by itself.", available, command);
 }
 
 async function checkForUpdates() {
@@ -2528,11 +2528,11 @@ async function checkForUpdates() {
     if (status.available && status.command) {
       toast(howToUpdate(status.available, status.command));
     } else if (status.available) {
-      if (await ask(tr("CraftCore {0} is out (you have {1}). Download and install it now? The board restarts.", status.available, status.current))) {
+      if (await ask(tr("CraftZero {0} is out (you have {1}). Download and install it now? The board restarts.", status.available, status.current))) {
         installUpdate(status.available);
       }
     } else if (status.latest) {
-      toast(tr("CraftCore is up to date ({0})", status.current));
+      toast(tr("CraftZero is up to date ({0})", status.current));
     } else {
       toast(tr("Can't reach GitHub to check for updates"));
     }
@@ -2555,9 +2555,9 @@ async function installUpdate(available, board = "local") {
     return;
   }
   if (!res.restarting) {
-    label.textContent = tr("Restart CraftCore to finish");
-    toast(board === "shared" ? tr("CraftCore {0} is installed on the shared board. Restart CraftCore there to use it.", available)
-      : tr("CraftCore {0} is installed. Restart CraftCore to use it.", available));
+    label.textContent = tr("Restart CraftZero to finish");
+    toast(board === "shared" ? tr("CraftZero {0} is installed on the shared board. Restart CraftZero there to use it.", available)
+      : tr("CraftZero {0} is installed. Restart CraftZero to use it.", available));
     return;
   }
   // The old program answered, then gives way to the new one: wait for it, then reload.
@@ -2571,9 +2571,9 @@ async function installUpdate(available, board = "local") {
 function setRail(on) {
   document.documentElement.classList.toggle("rail", on);
   $("#rail").setAttribute("aria-expanded", String(!on));
-  localStorageSet("craft-core.rail", on ? "1" : "");
+  localStorageSet("craft-zero.rail", on ? "1" : "");
 }
-setRail(localStorageGet("craft-core.rail") === "1");
+setRail(localStorageGet("craft-zero.rail") === "1");
 document.documentElement.classList.add("ready");
 $("#rail").addEventListener("click", () => setRail($("#rail").getAttribute("aria-expanded") === "true"));
 
@@ -2633,7 +2633,7 @@ loadDictionary().then(() => {
   {
     let { slug, task, board } = readHash();
     if (!slug) {
-      const saved = localStorageGet("craft-core.project") || "all";
+      const saved = localStorageGet("craft-zero.project") || "all";
       board = saved.startsWith("@") ? "shared" : "local";
       slug = saved.replace(/^@/, "");
     }

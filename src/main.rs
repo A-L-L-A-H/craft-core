@@ -22,11 +22,11 @@ use crate::home::Home;
 
 /// A self-hosted work board for humans and agents.
 ///
-/// Run `craft-core` to open the board, and `craft-core connect` to add it to your agents.
+/// Run `craft-zero` to open the board, and `craft-zero connect` to add it to your agents.
 #[derive(Parser)]
-#[command(name = "craft-core", version)]
+#[command(name = "craft-zero", version)]
 struct Cli {
-    /// Data folder [default: $CRAFT_CORE_HOME, then ~/craft-core]
+    /// Data folder [default: $CRAFT_ZERO_HOME, then ~/craft-zero]
     #[arg(long, global = true, value_name = "DIR")]
     home: Option<PathBuf>,
 
@@ -46,7 +46,7 @@ struct Cli {
 enum Command {
     /// Run the MCP server on stdio (agents launch this, not you)
     Mcp,
-    /// Add CraftCore to every coding agent installed here (Claude Code, Codex, Gemini CLI)
+    /// Add CraftZero to every coding agent installed here (Claude Code, Codex, Gemini CLI)
     Connect,
     /// Add a task from the terminal, to the project of this folder's git repo
     Add {
@@ -80,7 +80,7 @@ enum Command {
     },
     /// Commit the data folder and pull or push it with its git remote
     Sync {
-        /// Sync with this git repo from now on, like https://github.com/you/craft-core-data or you/craft-core-data
+        /// Sync with this git repo from now on, like https://github.com/you/craft-zero-data or you/craft-zero-data
         #[arg(long, value_name = "URL")]
         repo: Option<String>,
         /// When both sides changed, keep this machine's board and overwrite the remote
@@ -109,12 +109,12 @@ enum Command {
     },
     /// Use the board another computer shares, from this computer's board and agents
     Join {
-        /// The address `craft-core share on` printed there, like 192.168.0.12
+        /// The address `craft-zero share on` printed there, like 192.168.0.12
         host: String,
     },
     /// Stop using the shared board, and go back to this computer's own
     Leave,
-    /// Install the latest release over this CraftCore, and restart the board's service
+    /// Install the latest release over this CraftZero, and restart the board's service
     Update,
     /// Start the board automatically at login
     Service {
@@ -182,8 +182,8 @@ fn main() -> ExitCode {
     {
         update::remove_old_exes(&exe);
     }
-    // The board serves one person and each agent starts its own `craft-core mcp`, so one async
-    // thread is enough, and blocking threads exit when idle: this keeps craft-core light on small boards.
+    // The board serves one person and each agent starts its own `craft-zero mcp`, so one async
+    // thread is enough, and blocking threads exit when idle: this keeps craft-zero light on small boards.
     let outcome = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(8)
@@ -193,7 +193,7 @@ fn main() -> ExitCode {
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("craft-core: {e:#}");
+            eprintln!("craft-zero: {e:#}");
             ExitCode::FAILURE
         }
     }
@@ -202,7 +202,7 @@ fn main() -> ExitCode {
 async fn run(cli: Cli) -> anyhow::Result<()> {
     // Before opening the data folder: it may be the reason to update.
     if let Some(Command::Update) = cli.command {
-        return update_craft_core();
+        return update_craft_zero();
     }
     let dir = match &cli.command {
         Some(Command::Init { folder: Some(folder) }) => folder.clone(),
@@ -224,7 +224,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(())
         }
         Some(Command::Init { .. }) => {
-            println!("CraftCore data folder ready at {}", home.dir.display());
+            println!("CraftZero data folder ready at {}", home.dir.display());
             Ok(())
         }
         Some(Command::Sync { repo, keep_local, keep_remote }) => {
@@ -264,7 +264,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     }
 }
 
-fn update_craft_core() -> anyhow::Result<()> {
+fn update_craft_zero() -> anyhow::Result<()> {
     if update::updated_by().is_some() {
         anyhow::bail!(update::HOMEBREW_UPDATES);
     }
@@ -272,10 +272,10 @@ fn update_craft_core() -> anyhow::Result<()> {
         anyhow::bail!("can't reach GitHub to check for updates");
     };
     if !update::newer(&latest) {
-        println!("CraftCore is up to date ({}).", update::CURRENT);
+        println!("CraftZero is up to date ({}).", update::CURRENT);
         return Ok(());
     }
-    println!("Installing CraftCore {latest} (you have {})…", update::CURRENT);
+    println!("Installing CraftZero {latest} (you have {})…", update::CURRENT);
     update::install().map_err(anyhow::Error::msg)?;
     if service::restart()? {
         println!("Updated to {latest}, and restarted the board.");

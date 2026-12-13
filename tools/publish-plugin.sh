@@ -67,7 +67,7 @@ mkdir -p "$artifacts"
 cp "$module" "$artifacts/$name-$version.wasm"
 cp "$manifest" "$artifacts/$name-$version.json"
 
-base="https://a-l-l-a-h.github.io/craft-core/registry/artifacts"
+base="https://a-l-l-a-h.github.io/craft-zero/registry/artifacts"
 entry_json=$(cat <<JSON
   {
     "name": "$name",

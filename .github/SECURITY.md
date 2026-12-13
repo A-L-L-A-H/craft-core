@@ -2,11 +2,11 @@
 
 ## Reporting a vulnerability
 
-Report it privately, not in a public issue: use [Report a vulnerability](https://github.com/A-L-L-A-H/craft-core/security/advisories/new) on GitHub. Say what an attacker could do, how to reproduce it, and which version you run (`craft-core --version`).
+Report it privately, not in a public issue: use [Report a vulnerability](https://github.com/A-L-L-A-H/craft-zero/security/advisories/new) on GitHub. Say what an attacker could do, how to reproduce it, and which version you run (`craft-zero --version`).
 
 Fixes go into the latest release only.
 
-## What CraftCore defends against
+## What CraftZero defends against
 
 The board has no logins, so it relies on who can reach it:
 

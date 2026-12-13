@@ -1,9 +1,9 @@
 "use strict";
 
 // The board's service worker, only for notifications. It has no fetch handler, so the board
-// loads as if it weren't there. When an agent escalates a task, this computer's CraftCore sends an
+// loads as if it weren't there. When an agent escalates a task, this computer's CraftZero sends an
 // empty push, and the browser wakes this worker, even with no board page open. The worker then
-// asks CraftCore what to show, so nothing about a task goes through the push service.
+// asks CraftZero what to show, so nothing about a task goes through the push service.
 
 const NEEDS_YOU = { en: "{0} needs you", "id": "{0} butuh Anda" };
 const A_TASK = { en: "A task needs you", "id": "Ada tugas yang butuh Anda" };
@@ -14,7 +14,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (e) => e.waitUntil(show()));
 
-// CraftCore's answer, or null if it didn't come within 5 seconds.
+// CraftZero's answer, or null if it didn't come within 5 seconds.
 async function pending() {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 5000);
@@ -37,10 +37,10 @@ async function pending() {
 async function show() {
   const answer = await pending();
   // A browser expects a notification for every push, and Safari stops pushing to a site that
-  // shows none: if CraftCore couldn't say which task, one that says a task needs you. When it said
+  // shows none: if CraftZero couldn't say which task, one that says a task needs you. When it said
   // none, every task was handled before this push arrived, and there's nothing to say.
   if (!answer) {
-    await self.registration.showNotification(A_TASK.en, { icon: "icon.png", tag: "craft-core", data: { where: "" } });
+    await self.registration.showNotification(A_TASK.en, { icon: "icon.png", tag: "craft-zero", data: { where: "" } });
     return;
   }
   const words = NEEDS_YOU[answer.lang] || NEEDS_YOU.en;
@@ -48,7 +48,7 @@ async function show() {
     await self.registration.showNotification(words.replace("{0}", `${t.project}#${t.id}`), {
       body: t.title,
       icon: "icon.png",
-      tag: `craft-core-${t.shared ? "@" : ""}${t.id}`,
+      tag: `craft-zero-${t.shared ? "@" : ""}${t.id}`,
       // The board's address for the task: @ for the shared board this computer joined.
       data: { where: `${t.shared ? "@" : ""}${t.project}/${t.id}` },
     });
@@ -73,7 +73,7 @@ async function open(where) {
   }
 }
 
-// A browser renews a subscription now and then, as Firefox does: CraftCore learns the new one and
+// A browser renews a subscription now and then, as Firefox does: CraftZero learns the new one and
 // forgets the old. Its language comes back with the next board page that opens.
 self.addEventListener("pushsubscriptionchange", (e) => e.waitUntil(renew(e.oldSubscription)));
 

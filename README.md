@@ -1,36 +1,36 @@
 <p align="center">
-  <a href="https://github.com/A-L-L-A-H/craft-core/actions/workflows/ci.yml"><img src="https://github.com/A-L-L-A-H/craft-core/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/A-L-L-A-H/craft-zero/actions/workflows/ci.yml"><img src="https://github.com/A-L-L-A-H/craft-zero/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 <p align="center">
   <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
-**CraftCore** is a work board in your browser and an MCP server in one 5.4 MB program, so you and your coding agents work on the same tasks. No account, no server, no setup.
+**CraftZero** is a work board in your browser and an MCP server in one 5.4 MB program, so you and your coding agents work on the same tasks. No account, no server, no setup.
 
 - **the board**, in your browser, for you;
 - **MCP**, for your agents: they take tasks, move cards, comment;
-- **the `craft-core` command**, for the terminal and scripts.
+- **the `craft-zero` command**, for the terminal and scripts.
 
 ## Install
 
 ```sh
-curl -LsSf https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.sh | sh
+curl -LsSf https://github.com/A-L-L-A-H/craft-zero/releases/latest/download/craft-zero-installer.sh | sh
 ```
 
-Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.ps1 | iex"`. The installer puts the program in `~/.cargo/bin`.
+Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-zero/releases/latest/download/craft-zero-installer.ps1 | iex"`. The installer puts the program in `~/.cargo/bin`.
 
 ## Start
 
 ```sh
-craft-core
+craft-zero
 ```
 
-The board opens at http://localhost:4242. The first run creates `~/craft-core`. `n` for a new task, `/` or `⌘K` to search, `f` to filter, `⌘↵` to save.
+The board opens at http://localhost:4242. The first run creates `~/craft-zero`. `n` for a new task, `/` or `⌘K` to search, `f` to filter, `⌘↵` to save.
 
 ## The board
 
-- `craft-core add "Fix the login redirect"` adds a task to the project of the folder's git repo; `-p api` picks the project.
+- `craft-zero add "Fix the login redirect"` adds a task to the project of the folder's git repo; `-p api` picks the project.
 - Select tasks with `⌘`-click or a drag, then move, tag or delete them together. The list icon shows them as rows, to sort and group.
 - Mark a task Human and agents leave it to you. Priority runs P0 to P3, higher first, no priority counting as P2.
 - Move a task to another project and its number stays: `api#12` becomes `web#12`.
@@ -41,20 +41,20 @@ The board opens at http://localhost:4242. The first run creates `~/craft-core`. 
 ## Agents
 
 ```sh
-craft-core connect
+craft-zero connect
 ```
 
-Adds CraftCore to Claude Code, Codex and Gemini CLI. Or by hand:
+Adds CraftZero to Claude Code, Codex and Gemini CLI. Or by hand:
 
 ```sh
-claude mcp add craft-core --scope user -- craft-core mcp
-codex mcp add craft-core -- craft-core mcp
-gemini mcp add --scope user craft-core craft-core mcp
+claude mcp add craft-zero --scope user -- craft-zero mcp
+codex mcp add craft-zero -- craft-zero mcp
+gemini mcp add --scope user craft-zero craft-zero mcp
 ```
 
-Other clients: run `craft-core mcp`, or use the board at `http://localhost:4242/mcp`.
+Other clients: run `craft-zero mcp`, or use the board at `http://localhost:4242/mcp`.
 
-Then ask: *"take the next task from craft-core and do it."* The agent finds the project from its repo's git remote, moves the card to `doing`, comments as it works, and on `review` says how to resume.
+Then ask: *"take the next task from craft-zero and do it."* The agent finds the project from its repo's git remote, moves the card to `doing`, comments as it works, and on `review` says how to resume.
 
 One `update_task` call moves a task and saves its `comment`, or saves neither. To you: `status: "review"` with `escalated: true`. To another agent: `status: "todo"` with the comment.
 
@@ -73,10 +73,10 @@ A plugin adds to the board without changing it: a plugin is an MCP server, so it
 A local plugin runs as a WebAssembly module, so it needs [wasmtime](https://wasmtime.dev) on your `PATH`. The board runs each one in its own process, so a plugin that hangs cannot take the board with it.
 
 ```sh
-craft-core plugin search                      # what the marketplace has
-craft-core plugin install <folder or name>    # install one
-craft-core plugin list                        # what is installed
-craft-core plugin remove <name>
+craft-zero plugin search                      # what the marketplace has
+craft-zero plugin install <folder or name>    # install one
+craft-zero plugin list                        # what is installed
+craft-zero plugin remove <name>
 ```
 
 A local plugin is a WebAssembly module run by `wasmtime` in its own process, so one that hangs cannot take the board with it. The board asks what a plugin wants before installing it, and shows it in Settings → Plugins.
@@ -87,9 +87,9 @@ To write one, see [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) and the t
 
 ## Several computers
 
-**Share live:** `craft-core share on` on one computer, `craft-core join <address>` on the others. Everyone sees the same tasks. No logins: share only on a network you trust. A Pi can keep the board with `craft-core service install`.
+**Share live:** `craft-zero share on` on one computer, `craft-zero join <address>` on the others. Everyone sees the same tasks. No logins: share only on a network you trust. A Pi can keep the board with `craft-zero service install`.
 
-**Sync:** a private git repo you own keeps the board in step between machines. Set it in Settings, or `craft-core sync --repo <url>`.
+**Sync:** a private git repo you own keeps the board in step between machines. Set it in Settings, or `craft-zero sync --repo <url>`.
 
 ## React to changes
 
@@ -97,17 +97,17 @@ To write one, see [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) and the t
 
 ## Commands
 
-`craft-core` starts the board (`--port`, `--no-open`), `craft-core mcp` is the MCP server for agents, and `craft-core connect` adds CraftCore to the coding agents installed here.
+`craft-zero` starts the board (`--port`, `--no-open`), `craft-zero mcp` is the MCP server for agents, and `craft-zero connect` adds CraftZero to the coding agents installed here.
 
-`craft-core add "<title>"` adds a task (`-p`, `-d`, `--tags`, `--priority`, `--status`, `--waits-on`, `--human`).
+`craft-zero add "<title>"` adds a task (`-p`, `-d`, `--tags`, `--priority`, `--status`, `--waits-on`, `--human`).
 
-`craft-core share on`/`off` shares the board on your network, `craft-core join <ip>`/`leave` uses a board another computer shares, `craft-core sync` commits and pulls or pushes (`--repo`, `--keep-local`, `--keep-remote`), `craft-core export` prints the board (`-f json`, `-p`, `-o`), `craft-core service install`/`uninstall` keeps it running at login, `craft-core update` installs the latest release, `craft-core init` creates the data folder.
+`craft-zero share on`/`off` shares the board on your network, `craft-zero join <ip>`/`leave` uses a board another computer shares, `craft-zero sync` commits and pulls or pushes (`--repo`, `--keep-local`, `--keep-remote`), `craft-zero export` prints the board (`-f json`, `-p`, `-o`), `craft-zero service install`/`uninstall` keeps it running at login, `craft-zero update` installs the latest release, `craft-zero init` creates the data folder.
 
 Every command takes `--home <dir>`.
 
 ## Settings
 
-The board is in `~/craft-core/craft-core.db`, settings in `config.toml`. Use another folder with `--home` or `CRAFT_CORE_HOME`.
+The board is in `~/craft-zero/craft-zero.db`, settings in `config.toml`. Use another folder with `--home` or `CRAFT_ZERO_HOME`.
 
 ```toml
 port = 4242
@@ -121,10 +121,10 @@ On the board: task properties to show or hide, language (English, Bahasa Indones
 
 ## Credits
 
-CraftCore grew out of [kanzo](https://github.com/emanuele-em/kanzo), by Emanuele Micheletti. The board, the MCP server and the whole approach are his work; this repository is a rebrand and a cleanup of it.
+CraftZero grew out of [kanzo](https://github.com/emanuele-em/kanzo), by Emanuele Micheletti. The board, the MCP server and the whole approach are his work; this repository is a rebrand and a cleanup of it.
 
 ## License
 
 [AGPL-3.0](LICENSE): use it, change it and share it; if you offer a changed version over a network, share its source too.
 
-<sub>mcp-name: io.github.A-L-L-A-H/craft-core</sub>
+<sub>mcp-name: io.github.A-L-L-A-H/craft-zero</sub>
