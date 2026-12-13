@@ -6,7 +6,7 @@ CraftCore is now CraftZero.
 
 - **The name is CraftZero.** The program, the crate, the repository and the marketplace moved with it, so `craft-zero` is what you type and what you download.
 - **A board made before the rename stays where it is.** The old `~/craft-core` folder and its database are still found, so the tasks in them are not moved out from under you.
-- **The crate is on crates.io again**, as `craft-zero`, now that the name is free.
+- **A plugin published before the rename still installs.** The key that says what a plugin needs was `craft_core`, and both that and `craft_zero` are read.
 - **The marketplace moved** to `a-l-l-a-h.github.io/craft-zero`.
 
 ### Credits

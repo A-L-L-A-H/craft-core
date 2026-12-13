@@ -20,6 +20,8 @@ curl -LsSf https://github.com/A-L-L-A-H/craft-zero/releases/latest/download/craf
 
 Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-zero/releases/latest/download/craft-zero-installer.ps1 | iex"`. The installer puts the program in `~/.cargo/bin`.
 
+The releases also carry a plain binary for every platform, and the checksums for them, under [releases](https://github.com/A-L-L-A-H/craft-zero/releases/latest).
+
 ## Start
 
 ```sh
