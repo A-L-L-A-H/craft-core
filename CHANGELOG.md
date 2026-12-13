@@ -1,9 +1,8 @@
-## 1.0.1
+## 1.0.2
 
-### Docs
+### Changes
 
-- The README says a local plugin needs wasmtime, which is what the board asks for when one cannot start.
-- The README no longer points at a Homebrew tap or a crates.io name that belong to other people.
+- The crates and GitHub Actions dependencies are up to date, including the MCP library the board speaks with.
 
 ### Credits
 
