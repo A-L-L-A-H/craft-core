@@ -196,7 +196,8 @@ fn router(
             .nest_service("/mcp", crate::mcp::http_service(home.clone(), shutdown.clone(), running.as_ref().clone()))
             // An agent is asked about too, when there is a plugin that judges.
             .route_layer(middleware::from_fn_with_state(running.clone(), identify))
-            .route_layer(middleware::from_fn_with_state(guard.clone(), forward));
+            .route_layer(middleware::from_fn_with_state(guard.clone(), forward))
+            .layer(Extension(running.clone()));
     }
     let board = Router::new()
         .route("/images/{file}", get(image_file))
@@ -865,10 +866,13 @@ struct NewTask {
     fields: std::collections::HashMap<String, serde_json::Value>,
 }
 
-async fn create_task(State(home): Shared, Json(t): Json<NewTask>) -> Response {
+async fn create_task(State(home): Shared, Asking(identity): Asking, Json(t): Json<NewTask>) -> Response {
+    // Who did it: whoever the board believes is asking.
+    let actor = identity.map(|i| i.name);
     with_store(home, move |_, s| {
         let project = s.find_project(&t.project)?;
-        let patch = TaskPatch { description: t.description, status: t.status, fields: t.fields, ..Default::default() };
+        let patch =
+            TaskPatch { description: t.description, status: t.status, fields: t.fields, actor, ..Default::default() };
         s.create_task_in(project.id, &t.title, patch)
     })
     .await
@@ -1077,7 +1081,14 @@ struct Patch {
     fields: std::collections::HashMap<String, serde_json::Value>,
 }
 
-async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Patch>) -> Response {
+async fn update_task(
+    State(home): Shared,
+    Path(id): Path<i64>,
+    Asking(identity): Asking,
+    Json(p): Json<Patch>,
+) -> Response {
+    // Who did it: whoever the board believes is asking.
+    let actor = identity.map(|i| i.name);
     with_store(home, move |_, s| {
         let project_id = p.project.map(|slug| s.find_project(&slug)).transpose()?.map(|p| p.id);
         s.update_task(
@@ -1095,6 +1106,7 @@ async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Pat
                 escalated: None,
                 taken_by: None,
                 fields: p.fields,
+                actor,
             },
         )
     })

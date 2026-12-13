@@ -12,8 +12,8 @@ use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ClientConfig, ContentBlock, Extensions, Implementation,
-    ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ClientConfig, ContentBlock, CustomRequest, CustomResult,
+    Extensions, Implementation, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -456,6 +456,51 @@ impl CraftZero {
 
 #[tool_router]
 impl CraftZero {
+    /// Answers a reader's question about what changed.
+    ///
+    /// The cursor the reader sends is opaque: the board made it and the reader sends it
+    /// back without knowing what it means. A cursor that names nothing the board has any
+    /// more is not an error — the board says the reader missed something and starts from
+    /// the oldest event it still has.
+    async fn poll_events(&self, request: &CustomRequest) -> Result<crate::events::Page, ErrorData> {
+        let params = request.params.clone().unwrap_or(serde_json::Value::Null);
+        let name = params.get("name").and_then(|n| n.as_str()).unwrap_or(crate::events::NAME);
+        if name != crate::events::NAME {
+            return Err(ErrorData::invalid_params(format!("the board has no event named {name:?}"), None));
+        }
+        let filter: crate::events::Filter =
+            params.get("arguments").and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or_default();
+        let max = params
+            .get("maxEvents")
+            .and_then(|m| m.as_u64())
+            .map(|m| m as usize)
+            .unwrap_or(crate::events::DEFAULT_MAX_EVENTS)
+            .clamp(1, 5000);
+        // A reader that sends no cursor starts from now: nothing is replayed.
+        let cursor = params.get("cursor").and_then(|c| c.as_str()).map(|c| c.to_string());
+        let home = self.ctx.home.clone();
+        let page = tokio::task::spawn_blocking(move || {
+            let store = home.store()?;
+            store.events_for_poll(cursor.as_deref(), max)
+        })
+        .await
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        let events = page
+            .events
+            .iter()
+            .filter(|(event, _)| filter.wants(event))
+            .map(|(event, cursor)| crate::events::occurrence(event, cursor.clone()))
+            .collect();
+        Ok(crate::events::Page {
+            events,
+            cursor: page.cursor,
+            truncated: page.truncated,
+            has_more: page.has_more,
+            next_poll_ms: crate::events::NEXT_POLL_MS,
+        })
+    }
+
     async fn run(&self, f: impl FnOnce(&Ctx, &Store) -> store::Result<String> + Send + 'static) -> CallToolResult {
         self.run_for(&Extensions::default(), f).await
     }
@@ -676,6 +721,8 @@ impl CraftZero {
                         escalated: args.escalated,
                         taken_by,
                         fields: std::collections::HashMap::new(),
+                        // Who did it: the client's name, so the board's record says who.
+                        actor: Some(author.clone()),
                     },
                     comment,
                 )?;
@@ -825,9 +872,41 @@ impl ServerHandler for CraftZero {
     }
 
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().build())
-            .with_server_info(Implementation::new("craft-zero", env!("CARGO_PKG_VERSION")))
-            .with_instructions(if self.ctx.cwd.is_some() { INSTRUCTIONS } else { HTTP_INSTRUCTIONS })
+        // The board speaks the Events extension, so a reader knows it can ask what changed.
+        let mut extensions = rmcp::model::ExtensionCapabilities::new();
+        extensions.insert(crate::events::EXTENSION.to_string(), serde_json::Map::new());
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .enable_extensions_with(extensions)
+                .build(),
+        )
+        .with_server_info(Implementation::new("craft-zero", env!("CARGO_PKG_VERSION")))
+        .with_instructions(if self.ctx.cwd.is_some() { INSTRUCTIONS } else { HTTP_INSTRUCTIONS })
+    }
+
+    /// A reader asks the board a question of its own, rather than calling a tool.
+    ///
+    /// The board answers the Events extension's questions here: what kinds of change there
+    /// are, and what changed since the reader's last look. Anything else it does not know,
+    /// and says so.
+    async fn on_custom_request(
+        &self,
+        request: CustomRequest,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CustomResult, ErrorData> {
+        match request.method.as_str() {
+            "events/list" => {
+                let list = crate::events::list();
+                Ok(CustomResult::new(serde_json::to_value(list).unwrap_or(serde_json::Value::Null)))
+            }
+            "events/poll" => {
+                let poll = self.poll_events(&request).await?;
+                Ok(CustomResult::new(serde_json::to_value(poll).unwrap_or(serde_json::Value::Null)))
+            }
+            other => Err(ErrorData::invalid_params(format!("the board answers no method called {other}"), None)),
+        }
     }
 }
 
@@ -1033,6 +1112,154 @@ mod tests {
         let app = axum::Router::new().nest_service("/mcp", http_service(home, CancellationToken::new(), Vec::new()));
         tokio::spawn(async move { axum::serve(listener, app).await });
         port
+    }
+
+    /// Asks the board a question of its own, over the same connection its tools use.
+    async fn ask_board(port: u16, method: &str, params: Value) -> Value {
+        let mut params = params;
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": STATELESS,
+            "io.modelcontextprotocol/clientCapabilities": {},
+        });
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
+        let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let head = format!(
+            "POST /mcp HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n\
+             Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: {STATELESS}\r\n\
+             Mcp-Method: {method}\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        conn.write_all(format!("{head}{body}").as_bytes()).await.unwrap();
+        let mut reply = String::new();
+        conn.read_to_string(&mut reply).await.unwrap();
+        // The answer comes as one event-stream event, or as plain JSON when the server
+        // answers in one piece.
+        match reply.lines().find(|l| l.starts_with("data: ") && l.len() > "data: ".len()) {
+            Some(line) => serde_json::from_str(&line["data: ".len()..])
+                .unwrap_or_else(|e| panic!("the answer was {reply:?}: {e}")),
+            None => {
+                let body = reply.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or(&reply);
+                serde_json::from_str(body.trim()).unwrap_or_else(|e| panic!("the answer was {reply:?}: {e}"))
+            }
+        }
+    }
+
+    /// The board says what kinds of change there are, and how to ask for them.
+    #[tokio::test]
+    async fn the_board_lists_its_events() {
+        let (_dir, home, _task) = board();
+        let port = shared(home).await;
+        let reply = ask_board(port, "events/list", json!({})).await;
+        let events = reply["result"]["events"].as_array().expect("the event types");
+        assert_eq!(events.len(), 1, "{reply}");
+        assert_eq!(events[0]["name"], "board.changed");
+        // A reader can poll it.
+        assert_eq!(events[0]["delivery"], json!(["poll"]));
+        // The names are the extension's.
+        assert!(events[0]["inputSchema"].is_object(), "{reply}");
+        assert!(events[0]["payloadSchema"].is_object(), "{reply}");
+    }
+
+    /// The board tells the server it speaks the extension, so a reader knows it can ask.
+    #[tokio::test]
+    async fn the_board_says_it_speaks_the_extension() {
+        let (_dir, home, _task) = board();
+        let port = shared(home).await;
+        let reply = ask_board(
+            port,
+            "initialize",
+            json!({
+                "protocolVersion": STATELESS,
+                "capabilities": {},
+                "clientInfo": { "name": "reader", "version": "1" }
+            }),
+        )
+        .await;
+        let capabilities = &reply["result"]["capabilities"];
+        assert!(capabilities["extensions"]["io.modelcontextprotocol/events"].is_object(), "{reply}");
+    }
+
+    /// A reader that asks with no cursor hears nothing of what happened before, but gets a
+    /// cursor to go on from.
+    #[tokio::test]
+    async fn a_reader_that_asks_with_no_cursor_hears_nothing_of_the_past() {
+        let (_dir, home, _task) = board();
+        let port = shared(home).await;
+        let reply = ask_board(port, "events/poll", json!({ "name": "board.changed", "cursor": null })).await;
+        assert_eq!(reply["result"]["events"].as_array().unwrap().len(), 0, "{reply}");
+        assert_eq!(reply["result"]["truncated"], false, "{reply}");
+        // The cursor is there, to go on from.
+        assert!(reply["result"]["cursor"].is_string(), "{reply}");
+    }
+
+    /// A reader that goes on from a cursor hears what happened after it.
+    #[tokio::test]
+    async fn a_reader_that_goes_on_from_a_cursor_hears_what_came_after_it() {
+        let (_dir, home, _task) = board();
+        let port = shared(home).await;
+        // From the beginning: the task the board was made with is there.
+        let reply = ask_board(port, "events/poll", json!({ "name": "board.changed", "cursor": "0" })).await;
+        let events = reply["result"]["events"].as_array().unwrap();
+        assert_eq!(events.len(), 1, "{reply}");
+        assert_eq!(events[0]["name"], "board.changed");
+        assert_eq!(events[0]["data"]["kind"], "task.created");
+        assert_eq!(events[0]["data"]["task"], "api#1");
+        // The occurrence has the parts the extension says it has.
+        assert!(events[0]["eventId"].is_string(), "{reply}");
+        assert!(events[0]["timestamp"].is_string(), "{reply}");
+        assert!(events[0]["cursor"].is_string(), "{reply}");
+    }
+
+    /// A cursor that names nothing the board has is not an error: the board says the reader
+    /// missed something and goes on from where it can.
+    #[tokio::test]
+    async fn a_cursor_that_names_nothing_is_a_gap_and_not_an_error() {
+        let (_dir, home, _task) = board();
+        let port = shared(home).await;
+        let reply = ask_board(port, "events/poll", json!({ "name": "board.changed", "cursor": "9999.deadbeef" })).await;
+        assert!(reply.get("error").is_none(), "{reply}");
+        assert_eq!(reply["result"]["truncated"], true, "{reply}");
+        // The board still answers with what it has.
+        assert_eq!(reply["result"]["events"].as_array().unwrap().len(), 1, "{reply}");
+    }
+
+    /// A reader that says how many it wants gets no more than that, and is told there is
+    /// more.
+    #[tokio::test]
+    async fn a_reader_that_says_how_many_it_wants_gets_no_more() {
+        let (_dir, home, _task) = board();
+        let port = shared(home).await;
+        let reply =
+            ask_board(port, "events/poll", json!({ "name": "board.changed", "cursor": "0", "maxEvents": 1 })).await;
+        assert_eq!(reply["result"]["events"].as_array().unwrap().len(), 1, "{reply}");
+        assert_eq!(reply["result"]["hasMore"], false, "{reply}");
+    }
+
+    /// A reader that asks for a kind it wants hears only that kind.
+    #[tokio::test]
+    async fn a_reader_that_asks_for_a_kind_hears_only_that_kind() {
+        let (_dir, home, _task) = board();
+        let port = shared(home).await;
+        let reply = ask_board(
+            port,
+            "events/poll",
+            json!({
+                "name": "board.changed",
+                "cursor": "0",
+                "arguments": { "kind": "task.moved" }
+            }),
+        )
+        .await;
+        assert_eq!(reply["result"]["events"].as_array().unwrap().len(), 0, "{reply}");
+    }
+
+    /// A question the board does not know is refused, and says which one.
+    #[tokio::test]
+    async fn a_question_the_board_does_not_know_is_refused() {
+        let (_dir, home, _task) = board();
+        let port = shared(home).await;
+        let reply = ask_board(port, "events/nonsense", json!({})).await;
+        assert!(reply["error"]["message"].as_str().unwrap().contains("events/nonsense"), "{reply}");
     }
 
     fn authors(home: &Home, task: &Task) -> Vec<String> {

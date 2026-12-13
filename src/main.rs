@@ -1,4 +1,5 @@
 mod connect;
+mod events;
 mod export;
 mod home;
 mod mcp;
