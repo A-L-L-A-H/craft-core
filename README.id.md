@@ -18,7 +18,7 @@
 curl -LsSf https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.sh | sh
 ```
 
-Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.ps1 | iex"`. macOS dan Linux juga lewat `brew install craft-core` atau `cargo install craft-core`.
+Windows: `powershell -ExecutionPolicy Bypass -c "irm https://github.com/A-L-L-A-H/craft-core/releases/latest/download/craft-core-installer.ps1 | iex"`. Installer menaruh programnya di `~/.cargo/bin`.
 
 ## Jalankan
 
@@ -69,6 +69,8 @@ Setiap bagian harus cocok. `-` meniadakan: `tag:billing -status:done`. Apapun ya
 ## Plugin
 
 Plugin menambah sesuatu ke papan tanpa mengubahnya: plugin adalah MCP server, jadi tool-nya muncul di daftar agen seperti tool bawaan papan, dan plugin bisa membawa kolomnya sendiri.
+
+Plugin lokal berjalan sebagai modul WebAssembly, jadi butuh [wasmtime](https://wasmtime.dev) di `PATH` Anda. Board menjalankan setiap plugin di prosesnya sendiri, jadi plugin yang macet tidak bisa menyeret board ikut macet.
 
 ```sh
 craft-core plugin search                      # apa yang ada di marketplace
