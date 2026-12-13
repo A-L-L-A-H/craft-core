@@ -458,10 +458,15 @@ async fn identify(
     let Some(judge) = crate::plugin::auth::Judge::find(running.as_ref()) else {
         return next.run(req).await;
     };
-    // The page and what it needs to load are open, so a browser can show the board and ask
-    // for the key.
+    // The page, what it needs to load, and the board's own changes are open, so a browser
+    // can show the board and ask for the key.
     let path = req.uri().path();
-    if path == "/" || path.ends_with(".js") || path.ends_with(".png") || path.ends_with(".webmanifest") {
+    if path == "/"
+        || path.ends_with(".js")
+        || path.ends_with(".png")
+        || path.ends_with(".webmanifest")
+        || path == "/api/changes"
+    {
         return next.run(req).await;
     }
     let token = token_of(&req);
@@ -589,15 +594,22 @@ struct Changes {
     guests: Option<usize>,
     /// The shared board this one joined, so its page shows it, or stops, from the next check.
     joined: Option<String>,
+    /// True when the board has a plugin that says who you are, so a token is wanted.
+    needs_token: bool,
 }
 
-async fn changes(State(home): Shared, Extension(guard): Extension<Arc<Guard>>) -> Response {
+async fn changes(
+    State(home): Shared,
+    Extension(guard): Extension<Arc<Guard>>,
+    Extension(running): Extension<Arc<Vec<Arc<crate::plugin::runtime::Running>>>>,
+) -> Response {
     let guests = guard.lan().then(|| guard.guests().len());
     let joined = match guard.net() {
         Net::Joined(host) => Some(host),
         _ => None,
     };
-    with_store(home, move |h, s| Ok(Changes { changes: change_token(h, s)?, guests, joined })).await
+    let needs_token = crate::plugin::auth::Judge::find(running.as_ref()).is_some();
+    with_store(home, move |h, s| Ok(Changes { changes: change_token(h, s)?, guests, joined, needs_token })).await
 }
 
 #[derive(Serialize)]
@@ -721,10 +733,16 @@ struct Board {
     ///
     /// A field a plugin brought is here, so the board's page shows it like any other.
     fields: Vec<crate::schema::Field>,
+    /// True when the board has a plugin that says who you are, so a token is wanted.
+    needs_token: bool,
     version: &'static str,
 }
 
-async fn board(State(home): Shared, Query(q): Query<BoardQuery>) -> Response {
+async fn board(
+    State(home): Shared,
+    Query(q): Query<BoardQuery>,
+    Extension(running): Extension<Arc<Vec<Arc<crate::plugin::runtime::Running>>>>,
+) -> Response {
     with_store(home, move |h, s| {
         let project = match q.project.as_deref().filter(|p| !p.is_empty() && *p != "all") {
             Some(slug) => Some(s.find_project(slug)?),
@@ -748,6 +766,7 @@ async fn board(State(home): Shared, Query(q): Query<BoardQuery>) -> Response {
             column_titles: crate::plugin::column_titles(s),
             tasks,
             fields: crate::schema::fields(s)?,
+            needs_token: crate::plugin::auth::Judge::find(running.as_ref()).is_some(),
             version: update::CURRENT,
         })
     })

@@ -36,6 +36,8 @@ const state = {
   menu: null,
   net: null,
   guests: null,
+  // True when the board has a plugin that says who you are, so a token is wanted.
+  needsToken: false,
   selected: new Set(),
   sweeping: false,
 };
@@ -49,9 +51,14 @@ const PROJECT_PICK_MENU = "$task-project";
 
 async function api(method, path, body, board) {
   const image = body instanceof Blob;
+  const headers = body ? { "Content-Type": image ? body.type : "application/json" } : {};
+  // A board that has a plugin that judges wants to know who is asking. The token is kept
+  // here, so it is asked for once.
+  const token = localStorageGet("craft-zero.token");
+  if (token) headers["Authorization"] = "Bearer " + token;
   const res = await fetch(base(board) + "/api" + path, {
     method,
-    headers: body ? { "Content-Type": image ? body.type : "application/json" } : {},
+    headers,
     body: image || !body ? body : JSON.stringify(body),
   });
   noticeVersion(res.headers.get("x-craft-zero-version"));
@@ -86,6 +93,10 @@ function localStorageSet(k, v) {
   try { localStorage.setItem(k, v); } catch {}
 }
 
+function localStorageRemove(k) {
+  try { localStorage.removeItem(k); } catch {}
+}
+
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 let themePreference = readThemePreference();
 
@@ -114,6 +125,20 @@ window.addEventListener("storage", (e) => {
     applyTheme();
   }
 });
+// A board that has a plugin that says who you are wants a token. It is kept here, so it
+// is asked for once.
+const tokenInput = $("#settings-token");
+if (tokenInput) {
+  tokenInput.value = localStorageGet("craft-zero.token") || "";
+  tokenInput.addEventListener("change", () => {
+    const token = tokenInput.value.trim();
+    if (token) localStorageSet("craft-zero.token", token);
+    else localStorageRemove("craft-zero.token");
+    // The board answers differently now, so it is read again.
+    loadBoard();
+  });
+}
+
 $("#settings-theme").addEventListener("change", (e) => {
   themePreference = e.target.value;
   localStorageSet("craft-zero.theme", themePreference);
@@ -2089,6 +2114,9 @@ async function poll() {
     renderNetwork();
     if (state.menu === "network") loadNetwork();
   }
+  // A board with a plugin that says who you are wants a token. The changes are open, so
+  // the page learns that even when the board itself is not.
+  if (current && current.needs_token !== undefined) state.needsToken = current.needs_token;
   if (current && current.changes !== state.changes) {
     state.changes = current.changes;
     await loadBoard();
@@ -2431,6 +2459,11 @@ function openSettings(section = "board") {
   // A board on an older version sends no events_kept.
   $("#settings-events-kept").value = state.board?.events_kept ?? 1000;
   $("#settings-notify-row").hidden = !canNotify();
+  const tokenRow = $("#settings-token-row");
+  if (tokenRow) {
+    tokenRow.hidden = !(state.board?.needs_token || state.needsToken);
+    tokenInput.value = localStorageGet("craft-zero.token") || "";
+  }
   $("#settings-notify").checked = notifyOn();
   document.querySelectorAll("[data-property]").forEach((box) => { box.checked = !isPropertyHidden(box.dataset.property); });
   $("#sync-url").value = syncRemote || "";
