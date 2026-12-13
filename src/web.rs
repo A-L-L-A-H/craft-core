@@ -80,7 +80,9 @@ pub async fn serve(home: Home, open: bool) -> Result<()> {
     tokio::spawn(crate::push::watch(push.clone(), home.clone(), shutdown.clone()));
     // The plugins run before the board answers, so an agent that connects right away already
     // sees their tools.
-    let running = crate::plugin::start_all(&home).await;
+    let running = Arc::new(crate::plugin::start_all(&home).await);
+    // A plugin that wants to hear about changes hears them here, after they are saved.
+    tokio::spawn(crate::plugin::hook::watch(running.as_ref().clone(), home.clone(), shutdown.clone()));
     let app = router(home.clone(), guard.clone(), shutdown.clone(), push, running);
     let serve = |listener, stop: CancellationToken| {
         let app = app.clone().into_make_service_with_connect_info::<SocketAddr>();
@@ -185,13 +187,13 @@ fn router(
     guard: Arc<Guard>,
     shutdown: CancellationToken,
     push: Arc<Push>,
-    running: Vec<Arc<crate::plugin::runtime::Running>>,
+    running: Arc<Vec<Arc<crate::plugin::runtime::Running>>>,
 ) -> Router {
     // A joined board sends its agents to the shared one, while its page shows both boards.
     let mut agents = Router::new();
     if home.config.mcp_http {
         agents = agents
-            .nest_service("/mcp", crate::mcp::http_service(home.clone(), shutdown.clone(), running))
+            .nest_service("/mcp", crate::mcp::http_service(home.clone(), shutdown.clone(), running.as_ref().clone()))
             .route_layer(middleware::from_fn_with_state(guard.clone(), forward));
     }
     let board = Router::new()
@@ -219,7 +221,10 @@ fn router(
         .route("/api/settings", patch(update_settings))
         // The plugins run on this computer, so only this computer may change them.
         .route("/api/plugins", get(list_plugins).post(install_plugin))
-        .route("/api/plugins/{name}", patch(update_plugin).delete(remove_plugin));
+        .route("/api/plugins/{name}", patch(update_plugin).delete(remove_plugin))
+        // A plugin's own panel, which the board asks the plugin for.
+        .route("/api/plugins/{name}/view", get(plugin_view).post(plugin_view_action))
+        .layer(Extension(running.clone()));
     // This computer's browsers, wherever its page shows: it pushes what the board it follows escalates.
     let notifications = Router::new()
         .route("/api/push", get(push_key).post(push_add).delete(push_remove))
@@ -864,6 +869,57 @@ async fn remove_plugin(State(home): Shared, Path(name): Path<String>) -> Respons
     }
 }
 
+/// A plugin's own panel. The board asks the plugin for it and shows what it says.
+async fn plugin_view(
+    Extension(running): Extension<Arc<Vec<Arc<crate::plugin::runtime::Running>>>>,
+    Path(name): Path<String>,
+) -> Response {
+    let Some(plugin) = running.iter().find(|p| p.name == name) else {
+        return fail(StatusCode::NOT_FOUND, format!("no plugin named {name:?} is running")).into_response();
+    };
+    if !plugin.has_view() {
+        return fail(StatusCode::NOT_FOUND, format!("{name} brings no panel")).into_response();
+    }
+    // The plugin answers in JSON: what to show, and what to call when it is pressed.
+    let text = match crate::plugin::runtime::call_named(plugin, "view", None).await {
+        Ok(text) => text,
+        Err(e) => return fail(StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
+    };
+    match serde_json::from_str::<serde_json::Value>(&text) {
+        Ok(value) => Json(value).into_response(),
+        // A plugin that says something else is shown as it says it.
+        Err(_) => Json(json!({ "text": text })).into_response(),
+    }
+}
+
+/// What the user pressed in a plugin's panel.
+#[derive(Deserialize)]
+struct ViewAction {
+    action: String,
+    #[serde(default)]
+    arguments: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A plugin's panel asks the plugin to do something, and shows what it says.
+async fn plugin_view_action(
+    Extension(running): Extension<Arc<Vec<Arc<crate::plugin::runtime::Running>>>>,
+    Path(name): Path<String>,
+    Json(r): Json<ViewAction>,
+) -> Response {
+    let Some(plugin) = running.iter().find(|p| p.name == name) else {
+        return fail(StatusCode::NOT_FOUND, format!("no plugin named {name:?} is running")).into_response();
+    };
+    let mut arguments = r.arguments;
+    arguments.insert("action".into(), serde_json::Value::String(r.action));
+    match crate::plugin::runtime::call_named(plugin, "view", Some(arguments)).await {
+        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(value) => Json(value).into_response(),
+            Err(_) => Json(json!({ "text": text })).into_response(),
+        },
+        Err(e) => fail(StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
+    }
+}
+
 /// Whether the board starts a plugin.
 #[derive(Deserialize)]
 struct PluginSetting {
@@ -1383,7 +1439,8 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let hosts = hosts.iter().map(|h| h.to_string()).collect();
         let guard = Arc::new(Guard::new(port, Ipv4Addr::LOCALHOST.into(), net, hosts));
-        let mut app = router(home.clone(), guard, CancellationToken::new(), Arc::new(Push::load(home)), Vec::new());
+        let mut app =
+            router(home.clone(), guard, CancellationToken::new(), Arc::new(Push::load(home)), Arc::new(Vec::new()));
         if let Some(ip) = from {
             app = app.layer(Extension(ConnectInfo(SocketAddr::new(ip, 1))));
         }
@@ -1418,7 +1475,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let guard = Arc::new(Guard::new(port, Ipv4Addr::LOCALHOST.into(), Net::Private, Vec::new()));
-        let app = router(home.clone(), guard, shutdown, Arc::new(Push::load(home)), Vec::new());
+        let app = router(home.clone(), guard, shutdown, Arc::new(Push::load(home)), Arc::new(Vec::new()));
         tokio::spawn(async move { axum::serve(listener, app).await });
         let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let head = head.replace("PORT", &port.to_string());
@@ -1908,7 +1965,8 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let guard = Arc::new(Guard::new(port, Ipv4Addr::LOCALHOST.into(), net, Vec::new()));
-        let app = router(home.clone(), guard, CancellationToken::new(), Arc::new(Push::load(home)), Vec::new());
+        let app =
+            router(home.clone(), guard, CancellationToken::new(), Arc::new(Push::load(home)), Arc::new(Vec::new()));
         tokio::spawn(
             async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await },
         );

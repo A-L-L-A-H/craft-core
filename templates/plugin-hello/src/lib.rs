@@ -29,6 +29,31 @@ fn tools() -> Value {
                 },
                 "required": ["name"]
             }
+        },
+        {
+            "name": "on_task_created",
+            "description": "Called when a task is created.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "event": { "type": "object", "description": "What happened." }
+                }
+            }
+        },
+        {
+            "name": "on_task_moved",
+            "description": "Called when a task moves to another column.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "event": { "type": "object", "description": "What happened." }
+                }
+            }
+        },
+        {
+            "name": "view",
+            "description": "The panel this plugin shows in the sidebar.",
+            "inputSchema": { "type": "object", "properties": {} }
         }
     ])
 }
@@ -40,6 +65,25 @@ fn call(tool: &str, arguments: &Value) -> String {
             let name = arguments["name"].as_str().unwrap_or("there");
             format!("Hello, {name}!")
         }
+        // The board tells the plugin what changed. A hook answers in text, and the board
+        // shows it in the log.
+        "on_task_created" | "on_task_moved" => {
+            let event = &arguments["event"];
+            let task = event["task"].as_str().unwrap_or("a task");
+            let to = event["to"].as_str().unwrap_or("");
+            let said = format!("{task} moved to {to}");
+            // The board keeps what the plugin said, so it is written where a person can see it.
+            eprintln!("plugin-hello: {said}");
+            said
+        }
+        // The panel the sidebar shows. The board reads it as JSON.
+        "view" => json!({
+            "title": "Hello",
+            "text": "This panel comes from the plugin.",
+            "action": "greet",
+            "arguments": { "name": "board" }
+        })
+        .to_string(),
         other => format!("This plugin has no tool called {other}."),
     }
 }

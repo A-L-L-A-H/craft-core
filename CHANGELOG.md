@@ -1,8 +1,10 @@
-## 1.1.1
+## 1.2.0
 
-### Docs
+### New features
 
-- How to publish to crates.io: the repository has to be listed as a trusted publisher once, on crates.io. The release goes out with every binary either way.
+- **A plugin can hear what changes.** A plugin with the `hook` capability is told about every change on the board, through a tool named after the kind of change. The board calls it after the change is saved, so a plugin that is slow holds up only itself.
+- **A plugin can show a panel.** A plugin with the `view` capability gets a panel of its own in the sidebar. The board asks the plugin for it, and the button in the panel asks it again.
+- **The board is now CraftZero.** The program, the crate, the repository and the marketplace moved together, so `craft-zero` is what you type and what you download. A board made before the rename stays where it is: the old folder and its database are still found.
 
 ### Credits
 

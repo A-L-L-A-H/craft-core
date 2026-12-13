@@ -484,6 +484,8 @@ function render() {
   renderNav();
   renderHeader();
   renderColumns();
+  // The plugins' own panels, asked for once the board is on screen.
+  renderPluginViews();
 }
 
 function renderNav() {
@@ -541,6 +543,54 @@ function renderNav() {
     all("shared", shared),
     ...list("shared", shared),
   );
+}
+
+// The panels the plugins bring, under the projects. Each one is asked for by name, so a plugin
+// that is slow holds up only its own panel.
+async function renderPluginViews() {
+  const list = $("#plugin-views");
+  if (!list || list.dataset.loaded) return;
+  list.dataset.loaded = "1";
+  let plugins = [];
+  try {
+    plugins = (await api("GET", "/plugins")).plugins || [];
+  } catch {
+    return;
+  }
+  const withViews = plugins.filter((p) => (p.capabilities || []).includes("view"));
+  if (!withViews.length) return;
+  const rows = await Promise.all(withViews.map(async (p) => {
+    try {
+      const view = await api("GET", `/plugins/${encodeURIComponent(p.name)}/view`);
+      return pluginViewRow(p, view);
+    } catch {
+      return null;
+    }
+  }));
+  const shown = rows.filter(Boolean);
+  if (shown.length) list.replaceChildren(...shown);
+}
+
+// One plugin's panel: what the plugin said, and what to call when it is pressed.
+function pluginViewRow(plugin, view) {
+  const title = view.title || plugin.name;
+  const text = view.text || (view.items || []).map((i) => i.text).filter(Boolean).join(" · ");
+  const action = view.action
+    ? el("button", { class: "ghost", title: tr("Refresh {0}", title),
+                     onclick: async () => {
+                       try {
+                         await api("POST", `/plugins/${encodeURIComponent(plugin.name)}/view`,
+                                   { action: view.action, ...(view.arguments || {}) });
+                         delete $("#plugin-views").dataset.loaded;
+                         await renderPluginViews();
+                       } catch (e) { toast(e.message); }
+                     } },
+                  icon("update"))
+    : null;
+  return el("div", { class: "item plugin-view", "data-plugin": plugin.name },
+    el("span", { class: "plugin-title" }, title),
+    text ? el("span", { class: "plugin-text" }, text) : null,
+    action);
 }
 
 // `state.menu` holds the slug, so the row keeps its highlight while polling redraws the sidebar.

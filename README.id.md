@@ -6,7 +6,7 @@
   <a href="README.md">English</a>
 </p>
 
-**CraftZero** adalah papan kerja di peramban Anda sekaligus server MCP dalam satu program 5,4 MB, jadi Anda dan agen coding Anda bisa mengerjakan tugas yang sama. Tanpa akun, tanpa server, tanpa persiapan.
+**CraftZero** adalah papan kerja di peramban Anda sekaligus server MCP dalam satu program 5,4 MB, jadi Anda dan agen coding Anda bisa mengerjakan tugas yang sama. Nol akun, nol server, nol persiapan: satu binary, dan papannya milik Anda.
 
 - **papan**, di peramban, untuk Anda;
 - **MCP**, untuk agen Anda: mereka mengambil tugas, memindahkan kartu, mengomentari;
@@ -68,9 +68,9 @@ Setiap bagian harus cocok. `-` meniadakan: `tag:billing -status:done`. Apapun ya
 
 ## Plugin
 
-Plugin menambah sesuatu ke papan tanpa mengubahnya: plugin adalah MCP server, jadi tool-nya muncul di daftar agen seperti tool bawaan papan, dan plugin bisa membawa kolomnya sendiri.
+Plugin menambah sesuatu ke papan tanpa mengubahnya. Plugin adalah MCP server, jadi tool-nya muncul di daftar agen seperti tool bawaan papan, dan plugin bisa membawa kolom, panel di sidebar, atau pendengar atas perubahan.
 
-Plugin lokal berjalan sebagai modul WebAssembly, jadi butuh [wasmtime](https://wasmtime.dev) di `PATH` Anda. Board menjalankan setiap plugin di prosesnya sendiri, jadi plugin yang macet tidak bisa menyeret board ikut macet.
+Plugin lokal adalah modul WebAssembly yang dijalankan [wasmtime](https://wasmtime.dev) di prosesnya sendiri, jadi plugin yang macet tidak bisa menyeret board ikut macet. Butuh wasmtime di `PATH` Anda.
 
 ```sh
 craft-zero plugin search                      # apa yang ada di marketplace
@@ -79,7 +79,7 @@ craft-zero plugin list                        # apa yang terpasang
 craft-zero plugin remove <name>
 ```
 
-Plugin lokal adalah modul WebAssembly yang dijalankan `wasmtime` di prosesnya sendiri, jadi plugin yang macet tidak bisa menyeret board ikut macet. Board menanyakan apa yang diminta plugin sebelum memasangnya, dan menampilkannya di Pengaturan → Plugin.
+Board menanyakan apa yang diminta plugin sebelum memasangnya, dan menampilkannya di Pengaturan → Plugin.
 
 Plugin datang dari marketplace: berkas JSON biasa yang mendaftarkan tiap plugin beserta tanda tangan atas modulnya. Board memeriksa tanda tangannya dan mengunci kunci penerbitnya, jadi marketplace yang dirusak tidak bisa memberi plugin yang lolos ke board.
 

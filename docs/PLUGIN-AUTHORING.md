@@ -60,7 +60,7 @@ The manifest says what the plugin adds and what it wants. It lives beside the mo
 ```
 
 **Capabilities.** `tool` adds tools an agent can call. `column` adds a column to the board; the
-title it gives shows in place of the column's name.
+title it gives shows in place of the column's name. `hook` and `view` are described below.
 
 **Permissions.** What the plugin asks for, which the board shows before an install:
 
@@ -88,6 +88,42 @@ The board enforces what the plugin may do, not the plugin itself.
 - **The filesystem** is limited to the folders the manifest named.
 - **Time and memory** are bounded: a call that takes too long is stopped, and the plugin's
   process dies with it.
+
+## Hearing about changes
+
+A plugin with the `hook` capability hears what happens on the board. The board keeps a record of
+every change, and calls the plugin after each one it has not heard about yet.
+
+A hook is a tool of the plugin, named after the kind of change: `on_task_created`, `on_task_moved`,
+`on_task_updated`, `on_task_deleted`, `on_comment_added`. The board calls the tool that matches the
+change, with the event as its argument:
+
+```json
+{ "event": { "kind": "task.moved", "task": "api#12", "project": "api",
+             "from": "todo", "to": "doing", "at": "2026-12-13T09:00:00Z" } }
+```
+
+The board calls the plugin **after** the change is saved, never inside the same transaction. A
+plugin that is slow, or that fails, holds up only itself: the board carries on, and the plugin hears
+the next change when it is ready. A plugin that offers no tool for a kind of change simply does not
+hear about it.
+
+## Showing a panel
+
+A plugin with the `view` capability shows a panel of its own in the sidebar, under the projects.
+The board asks the plugin for it, and shows what it says.
+
+The tool is called `view`, and it answers with JSON:
+
+```json
+{ "title": "GitHub", "text": "3 issues open",
+  "action": "open", "arguments": { "repo": "acme/api" } }
+```
+
+`title` is the panel's name, `text` what it says under it, and `action` the name of an action the
+button in the panel runs. When the button is pressed, the board calls `view` again with the action
+in the arguments, and shows what the plugin says then. A plugin that answers with plain text
+instead of JSON has it shown as it is.
 
 ## Publishing
 
