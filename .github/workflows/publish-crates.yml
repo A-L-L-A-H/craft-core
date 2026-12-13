@@ -1,17 +1,6 @@
 # Publishes the release to crates.io, so `cargo install craft-zero` gets it too. dist runs
-# this from release.yml once the GitHub release is up.
-#
-# Two ways in, and either is enough:
-#
-#   - **Trusted publishing**, the way with nothing to store. crates.io signs in with GitHub's
-#     OIDC token, so the repository has to be listed once as a trusted publisher on crates.io:
-#     the crate's page, Settings, Trusted publishing, Add GitHub publisher. Fill in the owner
-#     `A-L-L-A-H`, the repository `craft-zero` and the workflow `release.yml`.
-#   - **A token**, for when the crate's owner is a person rather than the repository. Put a
-#     crates.io token in the repository secret `CARGO_REGISTRY_TOKEN`, and it is used instead.
-#
-# Without either one the publish step fails with `No Trusted Publishing config found`, and the
-# release itself still goes out with every binary.
+# this from release.yml once the GitHub release is up. crates.io trusted publishing
+# signs in with GitHub's OIDC token: there's no crates.io token to store.
 name: Publish to crates.io
 
 on:
@@ -39,13 +28,10 @@ jobs:
           fi
       - if: steps.check.outputs.publish
         run: rustup update stable --no-self-update && rustup default stable
-      # The trusted publisher signs in with GitHub's own token, so nothing is stored. It is
-      # only asked for when there is no token in the repository secrets.
-      - id: trusted
-        if: steps.check.outputs.publish && secrets.CARGO_REGISTRY_TOKEN == ''
+      - if: steps.check.outputs.publish
         uses: rust-lang/crates-io-auth-action@v1.0.6
-      - name: Publish
-        if: steps.check.outputs.publish
+        id: auth
+      - if: steps.check.outputs.publish
         run: cargo publish --locked
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' && secrets.CARGO_REGISTRY_TOKEN || steps.trusted.outputs.token }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
