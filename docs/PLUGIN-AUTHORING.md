@@ -65,7 +65,8 @@ The manifest says what the plugin adds and what it wants. It lives beside the mo
 ```
 
 **Capabilities.** `tool` adds tools an agent can call. `column` adds a column to the board; the
-title it gives shows in place of the column's name. `hook` and `view` are described below.
+title it gives shows in place of the column's name. `field` brings a field of the plugin's own,
+which every task can hold. `hook` and `view` are described below.
 
 **Permissions.** What the plugin asks for, which the board shows before an install:
 
@@ -75,6 +76,7 @@ title it gives shows in place of the column's name. `hook` and `view` are descri
 | `board:write` | Change the board's tasks and projects |
 | `{ "net": ["api.github.com"] }` | Reach the network, to the named hosts only |
 | `{ "fs": "/some/folder" }` | See that folder on this computer |
+| `auth:judge` | Say who someone is, when the board asks |
 
 A host may be named exactly, or with a leading `*.` for the hosts under it:
 `{ "net": ["*.gitlab.com"] }`.
@@ -206,6 +208,102 @@ long-lived plugin. The board's own timeout is what stops a call that takes too l
 
 The template in `templates/plugin-hang` is a plugin that never answers, so you can see this
 for yourself.
+
+## Bringing a field
+
+A plugin can bring a field of its own: a column every task can hold. The board makes the
+column when the plugin is installed, and reads and writes it like any other.
+
+The plugin names its fields in the manifest:
+
+```jsonc
+{
+  "manifest_version": "0.3",
+  "name": "crm",
+  "version": "1.0.0",
+  "craft_zero": {
+    "capabilities": ["field"],
+    "permissions": ["board:read", "board:write"],
+    "transport": "wasm",
+    "entry": "crm.wasm",
+    "fields": { "customer_id": "text" }
+  }
+}
+```
+
+The field's name on the board is the plugin's name and the field's, joined by an
+underscore: `crm_customer_id`. Two plugins can therefore have a field of the same name
+without taking each other's place.
+
+An agent sets a field with the board's `set_field` tool:
+
+```json
+{ "id": "api#12", "field": "crm_customer_id", "value": "acme" }
+```
+
+A field can be looked for like any other column (`crm_customer_id:acme`) and can be turned
+off in Settings like any other property.
+
+A field stays when the plugin is taken away: the tasks that hold it still do, and a plugin
+that is installed again finds it already there. A field a plugin does not bring is not
+written to — the board refuses a name it does not know.
+
+## Being the one who says who someone is
+
+The board keeps no passwords and knows no way to tell who is asking. It asks: a plugin that
+says it may judge who someone is is asked, and what it says is what the board believes.
+
+So a board with no such plugin is open — the board it has always been, on a computer you
+trust, with nobody to log in. A plugin that judges turns the board into one with a door, and
+the plugin holds the key.
+
+The plugin needs the `auth:judge` permission, so an ordinary plugin cannot take the place
+of the one that holds the key:
+
+```jsonc
+{
+  "manifest_version": "0.3",
+  "name": "auth",
+  "version": "1.0.0",
+  "craft_zero": {
+    "capabilities": ["tool"],
+    "permissions": ["auth:judge"],
+    "transport": "wasm",
+    "entry": "auth.wasm"
+  }
+}
+```
+
+The board asks with `craft-zero/auth`, and the token the client sent:
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "method": "craft-zero/auth",
+  "params": { "token": "let-me-in" } }
+```
+
+The plugin answers with who the person is, or that the token means nobody:
+
+```json
+{ "ok": true, "name": "Budi", "role": "editor" }
+```
+
+```json
+{ "ok": false }
+```
+
+What the board does with the answer:
+
+- A request whose token the plugin does not recognise is refused with `403`.
+- A comment is from whoever the board believes is asking.
+- The page and what it needs to load stay open, so a browser can load the board and ask
+  for the key.
+
+A plugin that does not answer, or answers in a way the board cannot read, means nobody:
+the board does not guess.
+
+The token reaches the plugin in the `Authorization` header (`Bearer <token>`) or in
+`x-craft-zero-token`. The template in `templates/plugin-auth` is a plugin that judges, so
+this can be seen.
 
 ## Hearing about changes
 

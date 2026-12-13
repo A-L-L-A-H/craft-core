@@ -48,6 +48,8 @@ pub struct Running {
     pub tools: Vec<Tool>,
     /// What the plugin adds, so the host knows what to offer it.
     pub capabilities: Vec<super::Capability>,
+    /// What the plugin may do, as its manifest said when it was installed.
+    pub permissions: Vec<super::Permission>,
     /// The plugin's process and how to reach it. It is None for a plugin that is only
     /// described, which the tests use.
     session: std::sync::RwLock<Option<Session>>,
@@ -83,10 +85,22 @@ impl Running {
     /// the names a plugin offers.
     #[cfg(test)]
     pub fn described(name: &str, tools: Vec<Tool>, capabilities: Vec<super::Capability>) -> Arc<Self> {
+        Self::described_with(name, tools, capabilities, Vec::new())
+    }
+
+    /// A plugin that is only described, with the permissions it asked for.
+    #[cfg(test)]
+    pub fn described_with(
+        name: &str,
+        tools: Vec<Tool>,
+        capabilities: Vec<super::Capability>,
+        permissions: Vec<super::Permission>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             name: name.to_string(),
             tools,
             capabilities,
+            permissions,
             session: std::sync::RwLock::new(None),
             restart: None,
             timeout: call_timeout(),
@@ -106,6 +120,14 @@ impl Running {
     /// True when the plugin offers a tool with this name.
     pub fn offers(&self, tool: &str) -> bool {
         self.tools.iter().any(|t| t.name == tool)
+    }
+
+    /// True when the plugin may say who someone is.
+    ///
+    /// A plugin has to be given this permission before the board asks it, so an ordinary
+    /// plugin cannot take the place of the one that holds the key.
+    pub fn judges(&self) -> bool {
+        self.permissions.iter().any(|p| p.allows(&super::Action::AuthJudge))
     }
 
     /// Starts the plugin again, with a shorter time to answer.
@@ -250,6 +272,7 @@ pub async fn start(record: &PluginRecord, entry: &Path, board: Option<super::boa
         name: record.name.clone(),
         tools: listed.tools,
         capabilities: record.manifest.craft_zero.capabilities.clone(),
+        permissions: record.manifest.craft_zero.permissions.clone(),
         session: std::sync::RwLock::new(Some(session)),
         restart: Some(Restart { record: record.clone(), entry: entry.to_path_buf(), board }),
         timeout: call_timeout(),
@@ -314,6 +337,32 @@ pub fn tools_of(running: &[Arc<Running>]) -> Vec<(String, Tool)> {
 /// The names a plugin's tools are called by: the plugin's name, then its own.
 pub fn names_of(plugin: &str, tools: Vec<Tool>) -> Vec<(String, Tool)> {
     tools.into_iter().map(|t| (format!("{plugin}__{}", t.name), t)).collect()
+}
+
+/// Asks a running plugin a question of its own, and returns what it said.
+///
+/// This is the other way round: the board asks, and the plugin answers. A plugin that
+/// judges who someone is is asked that way, and what it says is what the board believes.
+pub async fn ask(running: &Arc<Running>, method: &str, arguments: Option<Map<String, Value>>) -> anyhow::Result<Value> {
+    let peer = running.peer().ok_or_else(|| anyhow::anyhow!("{} is not running", running.name))?;
+    let mut params = Map::new();
+    if let Some(arguments) = arguments {
+        params = arguments;
+    }
+    let request = rmcp::model::ClientRequest::CustomRequest(rmcp::model::CustomRequest::new(
+        method.to_string(),
+        Some(serde_json::Value::Object(params)),
+    ));
+    let outcome = tokio::time::timeout(call_timeout(), peer.send_request(request)).await;
+    let outcome = match outcome {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(e)) => anyhow::bail!("{}", e),
+        Err(_) => anyhow::bail!("the plugin did not answer in time"),
+    };
+    match outcome {
+        rmcp::model::ServerResult::CustomResult(result) => Ok(result.0),
+        other => anyhow::bail!("the plugin answered in a way the board cannot read: {other:?}"),
+    }
 }
 
 /// Calls a tool of a running plugin and returns what it said.

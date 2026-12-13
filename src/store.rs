@@ -3,7 +3,7 @@
 //! on every request; the rollback journal makes a read touch no extra files at all and
 //! measured about 3x faster per operation.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::Path;
 use std::time::Duration;
@@ -20,7 +20,10 @@ use serde::Serialize;
 const COMPATIBLE_FROM: usize = 4;
 
 const MIGRATIONS: &[&str] = &[
-    include_str!("schema.sql"),
+    // The tables at the core are made by `crate::schema`, from the shape the board carries
+    // now. This entry keeps its place so that the boards made before it keep their
+    // numbers: an empty statement changes nothing, and the shape is applied instead.
+    "",
     "ALTER TABLE projects ADD COLUMN color TEXT;",
     "ALTER TABLE tasks ADD COLUMN tags TEXT NOT NULL DEFAULT '';",
     // The old projects.repo column stays, empty: SQLite can only drop it by rebuilding the table.
@@ -166,6 +169,30 @@ const MIGRATIONS: &[&str] = &[
          value TEXT NOT NULL,
          PRIMARY KEY (name, key)
      );",
+    // The board's shape is written down now, so it is read when the board runs rather than
+    // known by the binary. A board that was made before this has the tables already; only
+    // the record of them is missing, so nothing is changed in the data. The shape itself is
+    // written by `crate::schema`, which knows what the board's columns are.
+    //
+    // The change counter used to be kept by a trigger on every table. It is kept by the
+    // host now, in the same transaction as the change, so the triggers that only counted
+    // are dropped: a table the board does not know about needs no trigger, and the board
+    // does not know the tables at compile time any more.
+    "DROP TRIGGER IF EXISTS projects_insert;
+     DROP TRIGGER IF EXISTS projects_update;
+     DROP TRIGGER IF EXISTS projects_delete;
+     DROP TRIGGER IF EXISTS tasks_insert;
+     DROP TRIGGER IF EXISTS tasks_update;
+     DROP TRIGGER IF EXISTS tasks_delete;
+     DROP TRIGGER IF EXISTS comments_insert;
+     DROP TRIGGER IF EXISTS comments_update;
+     DROP TRIGGER IF EXISTS comments_delete;
+     DROP TRIGGER IF EXISTS project_repos_insert;
+     DROP TRIGGER IF EXISTS project_repos_delete;
+     DROP TRIGGER IF EXISTS images_insert;
+     DROP TRIGGER IF EXISTS images_delete;
+     DROP TRIGGER IF EXISTS task_waits_insert;
+     DROP TRIGGER IF EXISTS task_waits_delete;",
 ];
 
 const PROJECT_COLORS: &[&str] = &["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
@@ -261,6 +288,13 @@ pub struct Task {
     /// The tasks this one waits on that aren't done yet. Left out when there are none, as on most tasks.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub waiting_on: Vec<i64>,
+    /// The columns that hold data rather than the board's own meaning, by name.
+    ///
+    /// A column a plugin brought lands here, and the board shows it like any other. The
+    /// board's own columns are the fields above, so the board's meaning never depends on
+    /// what a plugin added.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub extras: BTreeMap<String, serde_json::Value>,
 }
 
 impl Task {
@@ -356,6 +390,12 @@ pub struct TaskPatch {
     pub escalated: Option<bool>,
     /// Who takes it, on a move to doing. Leaving doing clears it.
     pub taken_by: Option<String>,
+    /// The columns that hold data, by name.
+    ///
+    /// A column a plugin brought is written here, like any other column, and the board's
+    /// own columns keep their own fields above: a plugin's column never takes the place of
+    /// one of them.
+    pub fields: HashMap<String, serde_json::Value>,
 }
 
 /// The most a comment saved with a task edit (`update_task`'s `comment`) can hold: 16 KiB of
@@ -383,6 +423,9 @@ pub const CLOSED: &str = "closed";
 pub const FINISHED: [&str; 2] = [DONE, CLOSED];
 
 /// What a task shows besides its id, title and status; each can be turned off in Settings.
+///
+/// These are the board's own. A field a plugin brought is one too, so it can be turned off
+/// like any other: the board's own list is here, and the fields are added to it.
 const PROPERTIES: [&str; 10] =
     ["description", "priority", "tags", "url", "human", "waiting", "created", "updated", "comments", "images"];
 
@@ -416,6 +459,14 @@ impl Store {
         };
         let statuses = on(BACKLOG).into_iter().chain(STATUSES).chain(on(CLOSED)).map(String::from).collect();
         Ok(Self { conn, statuses, _lock: lock })
+    }
+
+    /// The columns that hold data, by name.
+    ///
+    /// A column a plugin brought is one of these: the board's own columns are the ones
+    /// with a meaning, and these are the ones that hold what a plugin put there.
+    pub fn data_fields(&self) -> Result<Vec<String>> {
+        crate::schema::data_names(self, crate::schema::TASKS)
     }
 
     /// The columns a plugin brought, in the order they were added. A column lives in `meta`
@@ -481,6 +532,16 @@ impl Store {
         })
     }
 
+    /// The properties a task shows, each of which can be turned off in Settings.
+    ///
+    /// The board's own are always there; a field a plugin brought joins them, so it can be
+    /// turned off like any other.
+    pub fn properties(&self) -> Result<Vec<String>> {
+        let mut out: Vec<String> = PROPERTIES.iter().map(|p| p.to_string()).collect();
+        out.extend(self.data_fields()?);
+        Ok(out)
+    }
+
     /// The properties turned off in Settings: off the board, and out of what agents get.
     pub fn hidden_properties(&self) -> Result<Vec<String>> {
         let hidden: Option<String> = self
@@ -491,7 +552,7 @@ impl Store {
     }
 
     pub fn set_property(&self, property: &str, visible: bool) -> Result<()> {
-        if !PROPERTIES.contains(&property) {
+        if !self.properties()?.iter().any(|p| p == property) {
             return Err(Error::Invalid(format!("unknown property {property:?}")));
         }
         self.write(|c| {
@@ -525,6 +586,37 @@ impl Store {
         }
     }
 
+    /// Tells the board that something changed, outside a write of its own.
+    ///
+    /// The counter used to be kept by a trigger on every table. The host keeps it now, so a
+    /// change that is written on its own says so here.
+    fn bump_changes(&self) -> Result<()> {
+        self.conn.execute("UPDATE meta SET value = value + 1 WHERE key = 'changes'", [])?;
+        Ok(())
+    }
+
+    /// Writes, and tells the board that something changed.
+    ///
+    /// The counter used to be kept by a trigger on every table, so that a change made by an
+    /// agent through `craft-zero mcp` showed up on the board. A trigger needs the board's
+    /// tables to be written down in the binary, which is what this version stops doing: the
+    /// counter is now kept by the host, in the same transaction as the change, so it is still
+    /// never lost and never counted twice.
+    ///
+    /// The counter moves only when something was really written. A write that changed nothing
+    /// — the same list of tags, the same column — is not a change, and the board does not
+    /// redraw for it.
+    fn write_changed<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        self.write(|c| {
+            let before = c.total_changes();
+            let value = f(c)?;
+            if c.total_changes() > before {
+                c.execute("UPDATE meta SET value = value + 1 WHERE key = 'changes'", [])?;
+            }
+            Ok(value)
+        })
+    }
+
     /// Writes nothing when up to date, so starting `craft-zero mcp` for every agent session
     /// costs no disk write.
     pub fn migrate(&self) -> Result<()> {
@@ -553,9 +645,21 @@ impl Store {
                         .into(),
                 ));
             }
+            // A board that has no tables yet is made from the shape the board carries now,
+            // not from a list of statements written down in the binary. A board that has
+            // them keeps them: the migrations below are for the boards that were made
+            // before, and they only add what those boards are missing.
+            crate::schema::apply(c)?;
             for sql in &MIGRATIONS[version..] {
                 c.execute_batch(sql)?;
             }
+            // The shape of the board is written down with it, so it is read when the board
+            // runs. A board that was made before this has the tables already; only the
+            // record of them was missing, and nothing in the data is touched.
+            crate::schema::load_in(c)?;
+            // The watch on the board's own columns is made from the shape, so a column that
+            // is added later joins it.
+            crate::schema::task_updated_trigger(c)?;
             c.execute(
                 "INSERT INTO meta (key, value) VALUES ('schema_version', ?1), ('compatible', ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -570,6 +674,38 @@ impl Store {
             .conn
             .prepare_cached("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'changes'")?
             .query_row([], |r| r.get(0))?)
+    }
+
+    /// A value the board keeps, by its key.
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT value FROM meta WHERE key = ?1")?
+            .query_row([key], |r| r.get::<_, String>(0))
+            .optional()?)
+    }
+
+    /// Keeps a value, or changes it.
+    #[allow(dead_code, reason = "the shape is written on the connection the caller holds")]
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        self.write(|c| {
+            c.execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![key, value],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Adds a column to a table that already has it.
+    ///
+    /// SQLite adds a column without copying the table, so this is cheap however many rows
+    /// the board holds.
+    pub fn alter_add_column(&self, table: &str, column: &str, kind: &str) -> Result<()> {
+        self.write(|c| {
+            c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+            Ok(())
+        })
     }
 
     /// The events after the id `since`, oldest first, at most `limit`. Readers come through
@@ -856,7 +992,7 @@ impl Store {
         let host = repo.and_then(host_from_url);
         let repo = repo.map(clean_repo).transpose()?;
         // Checked in the write's transaction, so nobody can take the slug or the repo in between.
-        self.write(|c| {
+        self.write_changed(|c| {
             if self.project_by_slug(&slug)?.is_some() {
                 return Err(Error::Invalid(format!("project {slug} already exists")));
             }
@@ -882,7 +1018,7 @@ impl Store {
         if project.repos.contains(&repo) {
             return Ok(project);
         }
-        self.write(|c| {
+        self.write_changed(|c| {
             self.check_repo_free(&repo)?;
             c.execute(
                 "INSERT INTO project_repos (repo, project_id, host) VALUES (?1, ?2, ?3)",
@@ -899,6 +1035,7 @@ impl Store {
         let removed = self
             .conn
             .execute("DELETE FROM project_repos WHERE repo = ?1 AND project_id = ?2", params![repo, project.id])?;
+        self.bump_changes()?;
         if removed == 0 {
             return Err(Error::NotFound(format!("repo {repo} is not linked to project {}", project.slug)));
         }
@@ -919,6 +1056,7 @@ impl Store {
         }
         let project = self.find_project(slug)?;
         self.conn.execute("UPDATE projects SET name = ?1 WHERE id = ?2", params![name, project.id])?;
+        self.bump_changes()?;
         self.find_project(&project.slug)
     }
 
@@ -928,6 +1066,7 @@ impl Store {
         }
         let project = self.find_project(slug)?;
         self.conn.execute("UPDATE projects SET color = ?1 WHERE id = ?2", params![color, project.id])?;
+        self.bump_changes()?;
         self.find_project(&project.slug)
     }
 
@@ -939,7 +1078,7 @@ impl Store {
         if before.as_ref().is_some_and(|b| b.id == project.id) {
             return Ok(project);
         }
-        self.write(|c| {
+        self.write_changed(|c| {
             let mut others: Vec<(i64, Option<f64>)> = c
                 .prepare("SELECT id, position FROM projects WHERE id <> ?1 ORDER BY position IS NULL, position, slug")?
                 .query_map([project.id], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -972,6 +1111,7 @@ impl Store {
         // Archiving again keeps the date of the first time.
         let value = if archived { format!("coalesce(archived_at, {NOW})") } else { "NULL".to_string() };
         self.conn.execute(&format!("UPDATE projects SET archived_at = {value} WHERE id = ?1"), [project.id])?;
+        self.bump_changes()?;
         self.find_project(&project.slug)
     }
 
@@ -979,33 +1119,94 @@ impl Store {
         let project = self.find_project(slug)?;
         // Tasks and comments go with it through ON DELETE CASCADE.
         self.conn.execute("DELETE FROM projects WHERE id = ?1", [project.id])?;
+        self.bump_changes()?;
         Ok(project)
     }
 
+    /// The task's columns, as the board reads them.
+    ///
+    /// The board's own columns are read by name, and the columns that hold data are read
+    /// after them, so a column a plugin brought is read like any other. The ones that are
+    /// the board's own meaning are not really columns here: the project a task is in, the
+    /// comments it has and the tasks it waits on are told by the query.
     const TASK_SELECT: &str = "SELECT t.id, p.slug, t.title, t.description, t.status, t.position,
             t.created_at, t.updated_at, (SELECT count(*) FROM comments c WHERE c.task_id = t.id), t.tags, t.human,
             t.url, t.escalated, t.priority, t.taken_by
         FROM tasks t JOIN projects p ON p.id = t.project_id";
 
-    fn task_row(r: &Row) -> rusqlite::Result<Task> {
-        Ok(Task {
-            id: r.get(0)?,
-            project: r.get(1)?,
-            title: r.get(2)?,
-            description: r.get(3)?,
-            tags: r.get::<_, String>(9)?.split(',').filter(|t| !t.is_empty()).map(String::from).collect(),
-            url: r.get(11)?,
-            human: r.get(10)?,
-            priority: r.get(13)?,
-            escalated: r.get(12)?,
-            taken_by: r.get(14)?,
-            status: r.get(4)?,
-            position: r.get(5)?,
-            created_at: r.get(6)?,
-            updated_at: r.get(7)?,
-            comments: r.get(8)?,
-            waiting_on: Vec::new(),
-        })
+    /// The task's columns, with the columns that hold data added, and the names they are
+    /// read by.
+    ///
+    /// The query is built from the shape the board has, so a column a plugin brought is
+    /// read without the query knowing about it. The names are what the row is read by, so
+    /// the order the query writes them in does not matter.
+    fn task_select(&self) -> Result<(String, Vec<String>, Vec<String>)> {
+        let mut names = vec![
+            "id".to_string(),
+            "project".to_string(),
+            "title".to_string(),
+            "description".to_string(),
+            "status".to_string(),
+            "position".to_string(),
+            "created_at".to_string(),
+            "updated_at".to_string(),
+            "comments".to_string(),
+            "tags".to_string(),
+            "human".to_string(),
+            "url".to_string(),
+            "escalated".to_string(),
+            "priority".to_string(),
+            "taken_by".to_string(),
+        ];
+        let data = crate::schema::data_names(self, crate::schema::TASKS)?;
+        if data.is_empty() {
+            return Ok((Self::TASK_SELECT.to_string(), names, data));
+        }
+        let added = data.iter().map(|c| format!("t.{c}")).collect::<Vec<_>>().join(", ");
+        names.extend(data.iter().cloned());
+        Ok((Self::TASK_SELECT.replace("t.taken_by", &format!("t.taken_by, {added}")), names, data))
+    }
+
+    /// One task, from a row of the task query.
+    ///
+    /// The columns are read by name, so the order they are in does not matter and a column
+    /// the board does not know is read as it is.
+    fn task_row(names: Vec<String>, data: Vec<String>) -> impl Fn(&Row) -> rusqlite::Result<Task> {
+        move |r: &Row| {
+            let at = |name: &str| -> rusqlite::Result<usize> {
+                names.iter().position(|n| n == name).ok_or(rusqlite::Error::InvalidColumnName(name.to_string()))
+            };
+            let text = |name: &str| -> rusqlite::Result<String> { r.get(at(name)?) };
+            let number = |name: &str| -> rusqlite::Result<i64> { r.get(at(name)?) };
+            let flag = |name: &str| -> rusqlite::Result<bool> { r.get(at(name)?) };
+            let maybe = |name: &str| -> rusqlite::Result<Option<i64>> { r.get(at(name)?) };
+            Ok(Task {
+                id: number("id")?,
+                project: text("project")?,
+                title: text("title")?,
+                description: text("description")?,
+                tags: text("tags")?.split(',').filter(|t| !t.is_empty()).map(String::from).collect(),
+                url: text("url")?,
+                human: flag("human")?,
+                priority: maybe("priority")?,
+                escalated: flag("escalated")?,
+                taken_by: r.get(at("taken_by")?)?,
+                status: text("status")?,
+                position: r.get(at("position")?)?,
+                created_at: text("created_at")?,
+                updated_at: text("updated_at")?,
+                comments: number("comments")?,
+                waiting_on: Vec::new(),
+                // The columns that hold data, read as they are.
+                extras: data
+                    .iter()
+                    .filter_map(|name| {
+                        let value = r.get::<_, rusqlite::types::Value>(at(name).ok()?).ok()?;
+                        Some((name.clone(), json_of(value)))
+                    })
+                    .collect(),
+            })
+        }
     }
 
     /// One query for all of them, not a subquery per task: on a board of 3,000 tasks that took
@@ -1037,7 +1238,7 @@ impl Store {
     /// whose status is no longer a column, as `<> done` did. With `keep`, the newest `?3`
     /// tasks of each; without, every one. With a project, they come from
     /// `tasks_by_project_status`; `?1 IS NULL OR` would keep SQLite off it.
-    fn list_sql(keep: bool, project: bool, closed: bool) -> String {
+    fn list_sql(&self, keep: bool, project: bool, closed: bool) -> Result<String> {
         let in_project = if project { "project_id = ?1" } else { "?1 IS NULL" };
         let finished = |status| match (keep, project) {
             (true, _) => format!(
@@ -1055,9 +1256,10 @@ impl Store {
         if closed {
             parts.push(finished(CLOSED));
         }
-        let select = format!("{} WHERE (?2 IS NULL OR t.status = ?2) AND ", Self::TASK_SELECT);
+        let (task_select, _, _) = self.task_select()?;
+        let select = format!("{task_select} WHERE (?2 IS NULL OR t.status = ?2) AND ");
         let parts: Vec<_> = parts.iter().map(|tasks| format!("{select}{tasks}")).collect();
-        format!("SELECT * FROM ({}) ORDER BY position", parts.join(" UNION ALL "))
+        Ok(format!("SELECT * FROM ({}) ORDER BY position", parts.join(" UNION ALL ")))
     }
 
     /// Two queries, not one with `?2 IS NULL OR`, so each counts from an index alone: one that
@@ -1075,10 +1277,12 @@ impl Store {
     ) -> Result<(Vec<Task>, [usize; 2])> {
         // A board without the column pays nothing for it.
         let closed = self.statuses().iter().any(|s| s == CLOSED);
-        let mut stmt = self.conn.prepare(&Self::list_sql(keep_done.is_some(), project_id.is_some(), closed))?;
+        let (_, names, data) = self.task_select()?;
+        let mut stmt = self.conn.prepare(&self.list_sql(keep_done.is_some(), project_id.is_some(), closed)?)?;
+        let row = Store::task_row(names, data);
         let rows = match keep_done {
-            Some(keep) => stmt.query_map(params![project_id, status, keep as i64], Self::task_row)?,
-            None => stmt.query_map(params![project_id, status], Self::task_row)?,
+            Some(keep) => stmt.query_map(params![project_id, status, keep as i64], row)?,
+            None => stmt.query_map(params![project_id, status], row)?,
         };
         let mut tasks: Vec<Task> = rows.collect::<rusqlite::Result<_>>()?;
         self.add_waiting(&mut tasks)?;
@@ -1131,29 +1335,30 @@ impl Store {
 
     fn search_seeing(&self, query: &str, limit: Option<usize>, hidden: &[String]) -> Result<Vec<Task>> {
         self.add_has_word()?;
-        let filter = Filter::new(query, 2, hidden);
+        let filter = Filter::new(query, 2, hidden, self.data_fields()?);
         // SQLite reads a negative LIMIT as no limit.
         let limit = limit.map_or(-1, |n| n as i64);
+        let (task_select, names, data) = self.task_select()?;
         let sql = format!(
-            "{} WHERE 1{} ORDER BY t.status = ?1 OR t.status = 'closed', t.updated_at DESC, t.id DESC LIMIT {limit}",
-            Self::TASK_SELECT,
+            "{task_select} WHERE 1{} ORDER BY t.status = ?1 OR t.status = 'closed', t.updated_at DESC, t.id DESC LIMIT {limit}",
             filter.sql
         );
         let mut values: Vec<String> = vec![DONE.to_string()];
         values.extend(filter.values);
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), Self::task_row)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), Store::task_row(names, data))?;
         let mut tasks: Vec<Task> = rows.collect::<rusqlite::Result<_>>()?;
         self.add_waiting(&mut tasks)?;
         Ok(tasks)
     }
 
     pub fn get_task(&self, id: i64) -> Result<Task> {
-        let sql = format!("{} WHERE t.id = ?1", Self::TASK_SELECT);
+        let (task_select, names, data) = self.task_select()?;
+        let sql = format!("{task_select} WHERE t.id = ?1");
         let mut task = self
             .conn
             .prepare_cached(&sql)?
-            .query_row([id], Self::task_row)
+            .query_row([id], Store::task_row(names, data))
             .optional()?
             .ok_or_else(|| Error::NotFound(format!("no task #{id}")))?;
         task.waiting_on = self
@@ -1208,7 +1413,7 @@ impl Store {
         let description = patch.description.as_deref().unwrap_or("").trim();
         let tags = clean_tags(patch.tags.as_deref().unwrap_or("")).join(",");
         let priority = patch.priority.as_deref().map(clean_priority).transpose()?.flatten();
-        let id = self.write(|c| {
+        let id = self.write_changed(|c| {
             let position = Self::end_of_column(c, status, 0)?;
             c.execute(
                 "INSERT INTO tasks (project_id, title, description, status, position, tags, human, priority) \
@@ -1278,7 +1483,7 @@ impl Store {
     pub fn update_task_with_comment(&self, id: i64, patch: TaskPatch, comment: Option<NewComment<'_>>) -> Result<Task> {
         let edit = self.check_edit(&patch)?;
         let comment = comment.as_ref().map(check_handoff).transpose()?;
-        self.write(|c| {
+        self.write_changed(|c| {
             self.apply_edit(c, id, &edit)?;
             if let Some(comment) = &comment {
                 Self::insert_comment(c, id, comment.author, comment.body)?;
@@ -1298,6 +1503,35 @@ impl Store {
         let tags = patch.tags.as_deref().map(|t| clean_tags(t).join(","));
         let priority = patch.priority.as_deref().map(clean_priority).transpose()?;
         Ok(Edit { patch, title, url, tags, priority })
+    }
+
+    /// Writes one column that holds data.
+    ///
+    /// The column's name goes into SQL as it is, so it is checked against the shape first:
+    /// a name that is not a column of the board is refused rather than written.
+    fn write_field(&self, c: &Connection, id: i64, name: &str, value: &serde_json::Value) -> Result<()> {
+        let columns = crate::schema::data_columns(self, crate::schema::TASKS)?;
+        let Some(column) = columns.iter().find(|c| c.name == name) else {
+            return Err(Error::Invalid(format!("the board has no field named {name:?}")));
+        };
+        let text = match column.kind {
+            crate::schema::ColumnKind::Number => match value {
+                serde_json::Value::Number(n) => n.to_string(),
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            },
+            crate::schema::ColumnKind::Bool => match value {
+                serde_json::Value::Bool(b) => (if *b { "1" } else { "0" }).to_string(),
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            },
+            _ => match value {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            },
+        };
+        c.execute(&format!("UPDATE tasks SET {name} = ?1 WHERE id = ?2"), rusqlite::params![text, id])?;
+        Ok(())
     }
 
     /// Runs in the caller's write, on its connection `c`: a later failure there undoes it.
@@ -1342,6 +1576,12 @@ impl Store {
                 taken_by
             ],
         )?;
+        // The columns that hold data are written on their own, so the statement above does
+        // not have to know which columns there are. A column the board does not know is
+        // refused, so a plugin cannot write to a column that is not there.
+        for (name, value) in &patch.fields {
+            self.write_field(c, id, name, value)?;
+        }
         // The events trigger doesn't watch escalated: one that changes in place is written here.
         let escalation = status.is_none() && escalated.is_some_and(|e| e != current.escalated);
         let waits = match &patch.waits_on {
@@ -1368,7 +1608,7 @@ impl Store {
             self.check_status(s)?;
         }
         let (add, remove) = (clean_tags(add_tags), clean_tags(remove_tags));
-        self.write(|c| {
+        self.write_changed(|c| {
             for &id in ids {
                 let task = self.get_task(id)?;
                 let mut tags = task.tags.clone();
@@ -1398,7 +1638,7 @@ impl Store {
 
     pub fn move_task(&self, id: i64, status: &str, before: Option<i64>) -> Result<Task> {
         self.check_status(status)?;
-        self.write(|c| self.place(c, id, status, before))?;
+        self.write_changed(|c| self.place(c, id, status, before))?;
         self.get_task(id)
     }
 
@@ -1406,7 +1646,7 @@ impl Store {
     pub fn move_tasks(&self, ids: &[i64], status: &str, before: Option<i64>) -> Result<()> {
         self.check_status(status)?;
         let before = before.filter(|b| !ids.contains(b));
-        self.write(|c| ids.iter().try_for_each(|&id| self.place(c, id, status, before)))
+        self.write_changed(|c| ids.iter().try_for_each(|&id| self.place(c, id, status, before)))
     }
 
     fn place(&self, c: &Connection, id: i64, status: &str, before: Option<i64>) -> Result<()> {
@@ -1476,7 +1716,7 @@ impl Store {
             Filter::default()
         } else {
             self.add_has_word()?;
-            Filter::new(query, 3, hidden)
+            Filter::new(query, 3, hidden, self.data_fields()?)
         };
         let sql = format!(
             "FROM tasks t JOIN projects p ON p.id = t.project_id
@@ -1509,7 +1749,7 @@ impl Store {
         let (todo, values) = self.agents_todo(project_id, query, &hidden)?;
         let first = if hidden.iter().any(|p| p == "priority") { "" } else { BY_PRIORITY };
         let to = STATUSES[1];
-        let id = self.write(|c| {
+        let id = self.write_changed(|c| {
             let sql = format!("SELECT t.id {todo} AND NOT {WAITING} ORDER BY {first}t.position LIMIT 1");
             let id: Option<i64> = c.query_row(&sql, rusqlite::params_from_iter(values), |r| r.get(0)).optional()?;
             if let Some(id) = id {
@@ -1530,11 +1770,12 @@ impl Store {
     pub fn delete_task(&self, id: i64) -> Result<Task> {
         let task = self.get_task(id)?;
         self.conn.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+        self.bump_changes()?;
         Ok(task)
     }
 
     pub fn delete_tasks(&self, ids: &[i64]) -> Result<()> {
-        self.write(|c| {
+        self.write_changed(|c| {
             for id in ids {
                 c.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
             }
@@ -1562,7 +1803,7 @@ impl Store {
         images.iter().try_for_each(|f| check_image(f))?;
         let author = clean_author(author);
         self.get_task(task_id)?;
-        let id = self.write(|c| {
+        let id = self.write_changed(|c| {
             let id = Self::insert_comment(c, task_id, author, body)?;
             let mut insert = c.prepare("INSERT INTO images (task_id, comment_id, file) VALUES (?1, ?2, ?3)")?;
             for file in images {
@@ -1590,6 +1831,7 @@ impl Store {
     pub fn delete_comment(&self, id: i64) -> Result<Comment> {
         let comment = self.get_comment(id)?;
         self.conn.execute("DELETE FROM comments WHERE id = ?1", [id])?;
+        self.bump_changes()?;
         Ok(comment)
     }
 
@@ -1597,6 +1839,7 @@ impl Store {
         check_image(file)?;
         self.get_task(task_id)?;
         self.conn.execute("INSERT INTO images (task_id, file) VALUES (?1, ?2)", params![task_id, file])?;
+        self.bump_changes()?;
         Ok(Image { id: self.conn.last_insert_rowid(), task_id, comment_id: None, file: file.into() })
     }
 
@@ -1619,6 +1862,7 @@ impl Store {
             .optional()?
             .ok_or_else(|| Error::NotFound(format!("no image {id}")))?;
         self.conn.execute("DELETE FROM images WHERE id = ?1", [id])?;
+        self.bump_changes()?;
         Ok(image)
     }
 
@@ -1736,11 +1980,13 @@ struct Filter {
     sql: String,
     values: Vec<String>,
     first: usize,
+    /// The columns that hold data, by name, so a field a plugin brought can be looked for.
+    fields: Vec<String>,
 }
 
 impl Filter {
-    fn new(query: &str, first: usize, hidden: &[String]) -> Self {
-        let mut filter = Self { first, ..Default::default() };
+    fn new(query: &str, first: usize, hidden: &[String], fields: Vec<String>) -> Self {
+        let mut filter = Self { first, fields, ..Default::default() };
         for (part, quoted) in query_parts(query).into_iter().take(10) {
             let part = part.to_lowercase();
             let qualifier = if quoted { None } else { filter.qualifier(&part, hidden) };
@@ -1819,6 +2065,11 @@ impl Filter {
             ("has" | "no", "priority") => "t.priority IS NOT NULL".to_string(),
             ("has" | "no", "comments") => format!("{COMMENT_COUNT} > 0"),
             ("has" | "no", "images") => format!("{IMAGE_COUNT} > 0"),
+            // A column that holds data, brought by a plugin. Its name goes into SQL as it
+            // is, so it is checked against the columns the board has first.
+            _ if self.fields.iter().any(|f| f == name) => {
+                format!("has_word(coalesce(t.{name}, ''), {})", self.bind(value))
+            }
             _ => return None,
         };
         Some(if negated != (name == "no") { format!("NOT ({sql})") } else { sql })
@@ -1921,6 +2172,17 @@ fn clean_title(title: &str) -> Result<String> {
         return Err(Error::Invalid("task title is empty".into()));
     }
     Ok(title)
+}
+
+/// A value from the database, as the board shows it.
+fn json_of(value: rusqlite::types::Value) -> serde_json::Value {
+    match value {
+        rusqlite::types::Value::Null => serde_json::Value::Null,
+        rusqlite::types::Value::Integer(n) => serde_json::Value::from(n),
+        rusqlite::types::Value::Real(n) => serde_json::Value::from(n),
+        rusqlite::types::Value::Text(t) => serde_json::Value::from(t),
+        rusqlite::types::Value::Blob(b) => serde_json::Value::from(String::from_utf8_lossy(&b).into_owned()),
+    }
 }
 
 fn clean_author(author: &str) -> &str {
@@ -2691,7 +2953,7 @@ mod tests {
             .into_iter()
             .flat_map(|(k, p)| [(k, p, false), (k, p, true)])
         {
-            let sql = format!("EXPLAIN QUERY PLAN {}", Store::list_sql(keep, project, closed));
+            let sql = format!("EXPLAIN QUERY PLAN {}", s.list_sql(keep, project, closed).unwrap());
             let mut stmt = s.conn.prepare(&sql).unwrap();
             let id = project.then_some(1);
             let detail = |r: &Row| r.get::<_, String>(3);
@@ -3164,7 +3426,9 @@ mod tests {
         {
             let c = Connection::open(&path).unwrap();
             c.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)").unwrap();
-            for sql in &MIGRATIONS[..3] {
+            // The tables at the core are made from the shape now, as a new board's are.
+            crate::schema::apply(&c).unwrap();
+            for sql in &MIGRATIONS[1..3] {
                 c.execute_batch(sql).unwrap();
             }
             c.execute_batch(
@@ -3656,5 +3920,80 @@ mod tests {
         assert!(s.move_tasks(&[b, 99999], "doing", None).is_err());
         assert!(order("todo").contains(&b));
         assert!(s.move_tasks(&[b], "nope", None).is_err());
+    }
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+
+    /// A board with a store, for the tests that need one.
+    fn store() -> (tempfile::TempDir, Store) {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = crate::home::Home::open(tmp.path().join("home").to_path_buf()).unwrap();
+        home.store().unwrap().migrate().unwrap();
+        let store = home.store().unwrap();
+        (tmp, store)
+    }
+
+    /// A board with a field a plugin brought.
+    fn store_with_field() -> (tempfile::TempDir, Store) {
+        let (tmp, store) = store();
+        crate::schema::add_column(
+            &store,
+            crate::schema::TASKS,
+            &crate::schema::Column::data("crm_customer_id", crate::schema::ColumnKind::Text),
+        )
+        .unwrap();
+        (tmp, store)
+    }
+
+    /// A field a plugin brought can be looked for, like any other column.
+    #[test]
+    fn a_field_can_be_looked_for() {
+        let (_tmp, s) = store_with_field();
+        let p = s.create_project("api", "", None).unwrap();
+        let task = s.create_task(p.id, "A task", "").unwrap();
+        s.update_task(
+            task.id,
+            TaskPatch {
+                fields: [("crm_customer_id".to_string(), serde_json::Value::from("acme"))].into_iter().collect(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let found = s.search_for_agent("crm_customer_id:acme").unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].id, task.id);
+    }
+
+    /// A field that is not there is not looked for: the query finds nothing, and the board
+    /// does not write to a column that does not exist.
+    #[test]
+    fn a_field_that_is_not_there_finds_nothing() {
+        let (_tmp, s) = store();
+        let p = s.create_project("api", "", None).unwrap();
+        s.create_task(p.id, "A task", "").unwrap();
+        let found = s.search_for_agent("nope:acme").unwrap();
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    /// A field is a property like any other, so it can be turned off in Settings.
+    #[test]
+    fn a_field_is_a_property_that_can_be_turned_off() {
+        let (_tmp, s) = store_with_field();
+        assert!(s.properties().unwrap().contains(&"crm_customer_id".to_string()));
+        s.set_property("crm_customer_id", false).unwrap();
+        assert!(s.hidden_properties().unwrap().contains(&"crm_customer_id".to_string()));
+    }
+
+    /// The fields the board has are the ones a plugin brought, and no others.
+    #[test]
+    fn the_fields_the_board_has_are_the_ones_a_plugin_brought() {
+        let (_tmp, s) = store();
+        assert!(s.data_fields().unwrap().is_empty());
+        let (_tmp, s) = store_with_field();
+        assert_eq!(s.data_fields().unwrap(), ["crm_customer_id".to_string()]);
     }
 }

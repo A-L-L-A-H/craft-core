@@ -236,6 +236,9 @@ const ID = {
   "Board": "Papan",
   "About": "Tentang",
   "Theme": "Tema",
+  "Token": "Token",
+  "Your token": "Token Anda",
+  "For a board with a plugin that says who you are": "Untuk board dengan plugin yang menentukan siapa Anda",
   "The appearance of the board's interface": "Tampilan antarmuka papan",
   "Notifications": "Notifikasi",
   "When an agent escalates a task, on this computer":

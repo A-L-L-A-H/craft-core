@@ -664,6 +664,7 @@ html:not(.ready) aside { visibility: hidden; }
       <div data-prop="waiting" id="p-blocks-row">Blocks <span class="links" id="p-blocks"></span></div>
       <div data-prop="created">Created <span id="p-created"></span></div>
       <div data-prop="updated">Updated <span id="p-updated"></span></div>
+      <div id="p-fields"></div>
     </div>
     <div class="section" data-prop="description">
       <h3>Description</h3>
@@ -705,6 +706,10 @@ html:not(.ready) aside { visibility: hidden; }
             <option value="light">Light</option>
             <option value="dark">Dark</option>
           </select>
+        </label>
+        <label class="setting" id="settings-token-row">
+          <span class="text">Token<span>For a board with a plugin that says who you are</span></span>
+          <span class="waits-field"><input class="inline" id="settings-token" type="password" placeholder="Your token" autocomplete="off" spellcheck="false"></span>
         </label>
         <label class="setting" id="settings-notify-row">
           <span class="text">Notifications<span>When an agent escalates a task, on this computer</span></span>

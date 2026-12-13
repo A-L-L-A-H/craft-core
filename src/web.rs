@@ -194,6 +194,8 @@ fn router(
     if home.config.mcp_http {
         agents = agents
             .nest_service("/mcp", crate::mcp::http_service(home.clone(), shutdown.clone(), running.as_ref().clone()))
+            // An agent is asked about too, when there is a plugin that judges.
+            .route_layer(middleware::from_fn_with_state(running.clone(), identify))
             .route_layer(middleware::from_fn_with_state(guard.clone(), forward));
     }
     let board = Router::new()
@@ -224,6 +226,9 @@ fn router(
         .route("/api/plugins/{name}", patch(update_plugin).delete(remove_plugin))
         // A plugin's own panel, which the board asks the plugin for.
         .route("/api/plugins/{name}/view", get(plugin_view).post(plugin_view_action))
+        // A plugin that says who someone is is asked about every request, so the board
+        // knows who is asking. A board with no such plugin is open, as it always was.
+        .route_layer(middleware::from_fn_with_state(running.clone(), identify))
         .layer(Extension(running.clone()));
     // This computer's browsers, wherever its page shows: it pushes what the board it follows escalates.
     let notifications = Router::new()
@@ -437,6 +442,66 @@ async fn this_computer(State(guard): State<Arc<Guard>>, req: Request, next: Next
     next.run(req).await
 }
 
+/// Asks the plugin that judges who someone is, and remembers who they are.
+///
+/// A board with no such plugin is open: that is the board it has always been, on a
+/// computer you trust. A board with one has a door, and the plugin holds the key: a
+/// request the plugin does not recognise is refused.
+///
+/// The page and what it needs to load are not behind the door, so a browser can still
+/// load them and ask for the key.
+async fn identify(
+    Extension(running): Extension<Arc<Vec<Arc<crate::plugin::runtime::Running>>>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let Some(judge) = crate::plugin::auth::Judge::find(running.as_ref()) else {
+        return next.run(req).await;
+    };
+    // The page, what it needs to load, and the board's own changes are open, so a browser
+    // can show the board and ask for the key.
+    let path = req.uri().path();
+    if path == "/"
+        || path.ends_with(".js")
+        || path.ends_with(".png")
+        || path.ends_with(".webmanifest")
+        || path == "/api/changes"
+    {
+        return next.run(req).await;
+    }
+    let token = token_of(&req);
+    let identity = judge.identify(&token).await;
+    if !identity.known() {
+        return fail(StatusCode::FORBIDDEN, "this board does not know who you are").into_response();
+    }
+    req.extensions_mut().insert(identity);
+    next.run(req).await
+}
+
+/// The identity of whoever is asking, for a handler that wants it.
+#[derive(Clone)]
+struct Asking(Option<crate::plugin::auth::Identity>);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Asking {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Asking(parts.extensions.get::<crate::plugin::auth::Identity>().cloned()))
+    }
+}
+
+/// The token a request carries, if it carries one.
+fn token_of(req: &Request) -> String {
+    req.headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .or_else(|| req.headers().get("x-craft-zero-token").and_then(|v| v.to_str().ok()))
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
 async fn protect(State(guard): State<Arc<Guard>>, req: Request, next: Next) -> Response {
     let guest = guest(&req);
     let ok = {
@@ -529,15 +594,22 @@ struct Changes {
     guests: Option<usize>,
     /// The shared board this one joined, so its page shows it, or stops, from the next check.
     joined: Option<String>,
+    /// True when the board has a plugin that says who you are, so a token is wanted.
+    needs_token: bool,
 }
 
-async fn changes(State(home): Shared, Extension(guard): Extension<Arc<Guard>>) -> Response {
+async fn changes(
+    State(home): Shared,
+    Extension(guard): Extension<Arc<Guard>>,
+    Extension(running): Extension<Arc<Vec<Arc<crate::plugin::runtime::Running>>>>,
+) -> Response {
     let guests = guard.lan().then(|| guard.guests().len());
     let joined = match guard.net() {
         Net::Joined(host) => Some(host),
         _ => None,
     };
-    with_store(home, move |h, s| Ok(Changes { changes: change_token(h, s)?, guests, joined })).await
+    let needs_token = crate::plugin::auth::Judge::find(running.as_ref()).is_some();
+    with_store(home, move |h, s| Ok(Changes { changes: change_token(h, s)?, guests, joined, needs_token })).await
 }
 
 #[derive(Serialize)]
@@ -657,10 +729,20 @@ struct Board {
     /// shows its own name.
     column_titles: std::collections::BTreeMap<String, String>,
     tasks: Vec<store::Task>,
+    /// The fields the board has, by name and what they hold.
+    ///
+    /// A field a plugin brought is here, so the board's page shows it like any other.
+    fields: Vec<crate::schema::Field>,
+    /// True when the board has a plugin that says who you are, so a token is wanted.
+    needs_token: bool,
     version: &'static str,
 }
 
-async fn board(State(home): Shared, Query(q): Query<BoardQuery>) -> Response {
+async fn board(
+    State(home): Shared,
+    Query(q): Query<BoardQuery>,
+    Extension(running): Extension<Arc<Vec<Arc<crate::plugin::runtime::Running>>>>,
+) -> Response {
     with_store(home, move |h, s| {
         let project = match q.project.as_deref().filter(|p| !p.is_empty() && *p != "all") {
             Some(slug) => Some(s.find_project(slug)?),
@@ -683,6 +765,8 @@ async fn board(State(home): Shared, Query(q): Query<BoardQuery>) -> Response {
             statuses: s.all_statuses()?,
             column_titles: crate::plugin::column_titles(s),
             tasks,
+            fields: crate::schema::fields(s)?,
+            needs_token: crate::plugin::auth::Judge::find(running.as_ref()).is_some(),
             version: update::CURRENT,
         })
     })
@@ -979,6 +1063,12 @@ struct Patch {
     priority: Option<String>,
     url: Option<String>,
     waits_on: Option<String>,
+    /// The columns that hold data, by name.
+    ///
+    /// A field a plugin brought is sent like any other: the board's own fields are the
+    /// ones above, and everything else is data the board keeps.
+    #[serde(flatten)]
+    fields: std::collections::HashMap<String, serde_json::Value>,
 }
 
 async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Patch>) -> Response {
@@ -998,6 +1088,7 @@ async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Pat
                 waits_on: p.waits_on,
                 escalated: None,
                 taken_by: None,
+                fields: p.fields,
             },
         )
     })
@@ -1060,12 +1151,20 @@ struct NewComment {
     images: Vec<String>,
 }
 
-async fn add_comment(State(home): Shared, Path(id): Path<i64>, Json(c): Json<NewComment>) -> Response {
+async fn add_comment(
+    State(home): Shared,
+    Path(id): Path<i64>,
+    Asking(identity): Asking,
+    Json(c): Json<NewComment>,
+) -> Response {
+    // The comment is from whoever the board believes is asking. A board that does not know
+    // who that is says "me", as it always did.
+    let author = identity.map(|i| i.name).unwrap_or_else(|| "me".to_string());
     with_store(home, move |h, s| {
         for file in &c.images {
             image_saved(h, file)?;
         }
-        s.add_comment(id, "me", &c.body, &c.images)
+        s.add_comment(id, &author, &c.body, &c.images)
     })
     .await
 }
@@ -1472,15 +1571,48 @@ mod tests {
 
     /// Sends a request to a board for this computer and returns its status and body.
     async fn send_to(home: &Home, head: &str, body: &str, shutdown: CancellationToken) -> (String, String) {
+        send_to_with(home, head, body, shutdown, Vec::new()).await
+    }
+
+    /// Sends a request to a board that has these plugins running, with a token.
+    async fn send_to_with_token(
+        home: &Home,
+        head: &str,
+        body: &str,
+        token: &str,
+        shutdown: CancellationToken,
+        running: Vec<Arc<crate::plugin::runtime::Running>>,
+    ) -> (String, String) {
+        let head = format!("{head}\r\nAuthorization: Bearer {token}");
+        send_to_with(home, &head, body, shutdown, running).await
+    }
+
+    /// Sends a request to a board that has these plugins running.
+    async fn send_to_with(
+        home: &Home,
+        head: &str,
+        body: &str,
+        shutdown: CancellationToken,
+        running: Vec<Arc<crate::plugin::runtime::Running>>,
+    ) -> (String, String) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let guard = Arc::new(Guard::new(port, Ipv4Addr::LOCALHOST.into(), Net::Private, Vec::new()));
-        let app = router(home.clone(), guard, shutdown, Arc::new(Push::load(home)), Arc::new(Vec::new()));
+        let app = router(home.clone(), guard, shutdown, Arc::new(Push::load(home)), Arc::new(running));
         tokio::spawn(async move { axum::serve(listener, app).await });
         let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let head = head.replace("PORT", &port.to_string());
+        // The first line is the request; the rest are headers, and they go before the
+        // ones the board needs.
+        let (line, headers) = match head.split_once("\r\n") {
+            Some((line, headers)) => (line.to_string(), headers.to_string()),
+            None => (head.to_string(), String::new()),
+        };
+        // The headers the caller added go before the ones the board needs, and there are
+        // none when the caller added none.
+        let extra = if headers.is_empty() { String::new() } else { format!("{headers}\r\n") };
         let request = format!(
-            "{head} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "{line} HTTP/1.0\r\n{extra}Host: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
         conn.write_all(request.as_bytes()).await.unwrap();
@@ -1522,6 +1654,115 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("hello.wasm"), b"\0asm").unwrap();
         dir
+    }
+
+    /// A plugin that says who someone is, if it has been built.
+    fn auth_module() -> Option<std::path::PathBuf> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("templates/plugin-auth/target/wasm32-wasip1/release/plugin_auth.wasm");
+        path.exists().then_some(path)
+    }
+
+    /// The plugin that judges, as the board knows it.
+    fn auth_record() -> crate::plugin::PluginRecord {
+        let manifest = crate::plugin::PluginManifest::parse(
+            r#"{"manifest_version":"0.3","name":"auth","version":"1.0.0",
+               "craft_zero":{"capabilities":["tool"],"permissions":["auth:judge"],
+                             "transport":"wasm","entry":"auth.wasm"}}"#,
+        )
+        .unwrap();
+        crate::plugin::PluginRecord {
+            name: "auth".to_string(),
+            version: manifest.version.clone(),
+            manifest,
+            source: String::new(),
+            publisher_key: String::new(),
+            trusted: false,
+            enabled: true,
+            installed_at: String::new(),
+        }
+    }
+
+    /// A board with no plugin that judges is open: it is the board it has always been.
+    #[tokio::test]
+    async fn a_board_with_no_judge_is_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = test_home(&tmp);
+        let (code, _) = get_from(&home, "/api/board").await;
+        assert_eq!(code, "200");
+    }
+
+    /// A board with a plugin that judges has a door: a request the plugin does not
+    /// recognise is refused, and one it does is let through.
+    #[tokio::test]
+    async fn a_board_with_a_judge_refuses_what_the_plugin_does_not_know() {
+        let Some(module) = auth_module() else { return };
+        let tmp = tempfile::tempdir().unwrap();
+        let home = test_home(&tmp);
+        let running = vec![Arc::new(crate::plugin::runtime::start(&auth_record(), &module, None).await.unwrap())];
+
+        // A request without a token is refused.
+        let (code, _) = send_to_with(&home, "GET /api/board", "", CancellationToken::new(), running.clone()).await;
+        assert_eq!(code, "403", "a request with no token should be refused");
+
+        // A request with a token the plugin does not know is refused too.
+        let (code, _) =
+            send_to_with_token(&home, "GET /api/board", "", "wrong", CancellationToken::new(), running.clone()).await;
+        assert_eq!(code, "403", "a request with a wrong token should be refused");
+
+        // A request with the token the plugin knows is let through.
+        let (code, _) =
+            send_to_with_token(&home, "GET /api/board", "", "let-me-in", CancellationToken::new(), running.clone())
+                .await;
+        assert_eq!(code, "200", "a request with a good token should be let through");
+
+        // The page itself is open, so a browser can load it and ask for the key.
+        let (code, _) = send_to_with(&home, "GET /", "", CancellationToken::new(), running).await;
+        assert_eq!(code, "200", "the page should load without a token");
+    }
+
+    /// A comment is from whoever the board believes is asking.
+    #[tokio::test]
+    async fn a_comment_is_from_whoever_the_board_believes_is_asking() {
+        let Some(module) = auth_module() else { return };
+        let tmp = tempfile::tempdir().unwrap();
+        let home = test_home(&tmp);
+        let running = vec![Arc::new(crate::plugin::runtime::start(&auth_record(), &module, None).await.unwrap())];
+
+        let (code, _) = send_to_with_token(
+            &home,
+            "POST /api/projects",
+            r#"{"slug":"api","name":"API"}"#,
+            "let-me-in",
+            CancellationToken::new(),
+            running.clone(),
+        )
+        .await;
+        assert_eq!(code, "200");
+        let (code, _) = send_to_with_token(
+            &home,
+            "POST /api/tasks",
+            r#"{"project":"api","title":"A task"}"#,
+            "let-me-in",
+            CancellationToken::new(),
+            running.clone(),
+        )
+        .await;
+        assert_eq!(code, "200");
+
+        // The comment says who the board believes is asking.
+        let (code, reply) = send_to_with_token(
+            &home,
+            "POST /api/tasks/1/comments",
+            r#"{"body":"hello"}"#,
+            "let-me-in",
+            CancellationToken::new(),
+            running,
+        )
+        .await;
+        assert_eq!(code, "200");
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["author"], "Budi", "{reply}");
     }
 
     #[test]

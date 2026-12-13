@@ -36,6 +36,8 @@ const state = {
   menu: null,
   net: null,
   guests: null,
+  // True when the board has a plugin that says who you are, so a token is wanted.
+  needsToken: false,
   selected: new Set(),
   sweeping: false,
 };
@@ -49,9 +51,14 @@ const PROJECT_PICK_MENU = "$task-project";
 
 async function api(method, path, body, board) {
   const image = body instanceof Blob;
+  const headers = body ? { "Content-Type": image ? body.type : "application/json" } : {};
+  // A board that has a plugin that judges wants to know who is asking. The token is kept
+  // here, so it is asked for once.
+  const token = localStorageGet("craft-zero.token");
+  if (token) headers["Authorization"] = "Bearer " + token;
   const res = await fetch(base(board) + "/api" + path, {
     method,
-    headers: body ? { "Content-Type": image ? body.type : "application/json" } : {},
+    headers,
     body: image || !body ? body : JSON.stringify(body),
   });
   noticeVersion(res.headers.get("x-craft-zero-version"));
@@ -86,6 +93,10 @@ function localStorageSet(k, v) {
   try { localStorage.setItem(k, v); } catch {}
 }
 
+function localStorageRemove(k) {
+  try { localStorage.removeItem(k); } catch {}
+}
+
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 let themePreference = readThemePreference();
 
@@ -114,6 +125,20 @@ window.addEventListener("storage", (e) => {
     applyTheme();
   }
 });
+// A board that has a plugin that says who you are wants a token. It is kept here, so it
+// is asked for once.
+const tokenInput = $("#settings-token");
+if (tokenInput) {
+  tokenInput.value = localStorageGet("craft-zero.token") || "";
+  tokenInput.addEventListener("change", () => {
+    const token = tokenInput.value.trim();
+    if (token) localStorageSet("craft-zero.token", token);
+    else localStorageRemove("craft-zero.token");
+    // The board answers differently now, so it is read again.
+    loadBoard();
+  });
+}
+
 $("#settings-theme").addEventListener("change", (e) => {
   themePreference = e.target.value;
   localStorageSet("craft-zero.theme", themePreference);
@@ -1101,11 +1126,26 @@ function highlight(name, root, words) {
 }
 
 function summary(t, ...extra) {
-  const chips = [...extra.filter(Boolean), ...(isPropertyHidden("tags") ? [] : t.tags.map((tag) => el("span", { class: "tag" }, tag)))];
+  const chips = [...extra.filter(Boolean), ...(isPropertyHidden("tags") ? [] : t.tags.map((tag) => el("span", { class: "tag" }, tag))),
+               ...fieldChips(t)];
   return [
     t.description ? el("span", { class: "desc" }, plainText(t.description)) : null,
     chips.length ? el("span", { class: "tags" }, chips) : null,
   ];
+}
+
+// The fields a plugin brought, shown as they are. A task that has none shows nothing.
+function fieldChips(t) {
+  const fields = state.board?.fields || [];
+  if (!fields.length || !t.extras) return [];
+  const chips = [];
+  for (const field of fields) {
+    const value = t.extras[field.name];
+    if (value == null || value === "") continue;
+    const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+    chips.push(el("span", { class: "tag field", title: `${field.label}: ${text}` }, `${field.label}: ${text}`));
+  }
+  return chips;
 }
 
 // "P1", or "" for a task without a priority.
@@ -1540,6 +1580,7 @@ async function refreshTask() {
   $("#p-blocks-row").hidden = !blocks.length;
   $("#p-created").replaceChildren(timeEl(task.created_at));
   $("#p-updated").replaceChildren(timeEl(task.updated_at));
+  renderFields(task);
   $("#p-comment-count").textContent = comments.length ? String(comments.length) : "";
   $("#p-images").replaceChildren(...images.filter((i) => i.comment_id === null).map((i) =>
     thumb(i.file, async () => {
@@ -1555,6 +1596,28 @@ async function refreshTask() {
                        onclick: () => deleteComment(c) }, icon("trash"))),
       c.body ? body : null,
       attached.length ? el("div", { class: "thumbs" }, attached.map((i) => thumb(i.file))) : null);
+  }));
+}
+
+// The fields a plugin brought, shown in the task's panel and editable there.
+function renderFields(task) {
+  const box = $("#p-fields");
+  if (!box) return;
+  const fields = state.board?.fields || [];
+  if (!fields.length) { box.replaceChildren(); return; }
+  box.replaceChildren(...fields.map((field) => {
+    const value = task.extras?.[field.name];
+    const shown = value == null ? "" : (typeof value === "object" ? JSON.stringify(value) : String(value));
+    const input = el("input", { class: "inline", value: shown, "data-field": field.name,
+                                placeholder: field.label, autocomplete: "off", spellcheck: "false" });
+    input.addEventListener("change", async () => {
+      try {
+        await api("PATCH", `/tasks/${task.id}`, { [field.name]: input.value });
+        await refreshTask();
+        loadBoard();
+      } catch (err) { toast(err.message); }
+    });
+    return el("div", { "data-prop": field.name }, `${field.label} `, el("span", {}, input));
   }));
 }
 
@@ -2051,6 +2114,9 @@ async function poll() {
     renderNetwork();
     if (state.menu === "network") loadNetwork();
   }
+  // A board with a plugin that says who you are wants a token. The changes are open, so
+  // the page learns that even when the board itself is not.
+  if (current && current.needs_token !== undefined) state.needsToken = current.needs_token;
   if (current && current.changes !== state.changes) {
     state.changes = current.changes;
     await loadBoard();
@@ -2393,6 +2459,11 @@ function openSettings(section = "board") {
   // A board on an older version sends no events_kept.
   $("#settings-events-kept").value = state.board?.events_kept ?? 1000;
   $("#settings-notify-row").hidden = !canNotify();
+  const tokenRow = $("#settings-token-row");
+  if (tokenRow) {
+    tokenRow.hidden = !(state.board?.needs_token || state.needsToken);
+    tokenInput.value = localStorageGet("craft-zero.token") || "";
+  }
   $("#settings-notify").checked = notifyOn();
   document.querySelectorAll("[data-property]").forEach((box) => { box.checked = !isPropertyHidden(box.dataset.property); });
   $("#sync-url").value = syncRemote || "";

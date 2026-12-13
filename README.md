@@ -92,7 +92,15 @@ cannot see the board unless the manifest said `board:read`, change it unless it 
 one. The check comes before the act, so a plugin that may not write a task never gets one
 written.
 
-To write one, see [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) and the template in `templates/plugin-hello`.
+A plugin can also bring a field of its own — a column every task holds — and the board's
+own shape is kept in the board rather than in the program, so a field a plugin brings is read
+and written like any other.
+
+And who someone is is a plugin's business too. The board keeps no passwords and asks a
+plugin that says it may judge; with no such plugin the board is open, as it has always been.
+
+To write one, see [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) and the templates in
+`templates/plugin-hello`, `templates/plugin-hang` and `templates/plugin-auth`.
 
 ## Several computers
 

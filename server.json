@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.A-L-L-A-H/craft-zero",
   "title": "CraftZero",
-  "description": "A self-hosted work board for humans and agents. One 5.4 MB binary, starts in 3 ms, zero setup.",
+  "description": "A self-hosted work board for humans and agents. One 6.5 MB binary, starts in 3 ms, zero setup.",
   "repository": {
     "url": "https://github.com/A-L-L-A-H/craft-zero",
     "source": "github"
   },
-  "version": "1.2.0",
+  "version": "1.4.0",
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "craft-zero",
-      "version": "1.2.0",
+      "version": "1.4.0",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
     }

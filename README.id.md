@@ -85,7 +85,11 @@ Plugin datang dari marketplace: berkas JSON biasa yang mendaftarkan tiap plugin 
 
 Plugin berjalan di dalam sandbox, dan sandbox itu adalah permission yang diminta manifesnya. Board punya satu gerbang dan semua jalan melewatinya: plugin yang tidak meminta apa-apa tidak mendapat apa-apa. Plugin tidak bisa melihat board kecuali manifesnya bilang `board:read`, tidak bisa mengubahnya kecuali bilang `board:write`, tidak bisa menjangkau jaringan kecuali menyebut hostnya, dan tidak bisa melihat folder kecuali menyebutnya. Pemeriksaan terjadi sebelum aksinya, jadi plugin yang tidak boleh menulis tugas tidak akan pernah menulisnya.
 
-Untuk menulis plugin, lihat [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) dan templatenya di `templates/plugin-hello`.
+Plugin juga bisa membawa field sendiri — satu kolom yang dipegang setiap tugas — dan bentuk board itu sendiri disimpan di dalam board, bukan di dalam program, jadi field yang dibawa plugin dibaca dan ditulis seperti yang lain.
+
+Dan siapa seseorang itu urusan plugin juga. Board tidak menyimpan password, dan bertanya ke plugin yang bilang dirinya boleh menilai; tanpa plugin seperti itu board terbuka, seperti biasa.
+
+Untuk menulis plugin, lihat [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) dan templatenya di `templates/plugin-hello`, `templates/plugin-hang` dan `templates/plugin-auth`.
 
 ## Beberapa komputer
 
