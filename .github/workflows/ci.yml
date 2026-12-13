@@ -45,6 +45,8 @@ jobs:
         run: |
           curl.exe -LsSf https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.0/wasmtime-v50.0.0-x86_64-windows.zip -o wasmtime.zip
           Expand-Archive -Path wasmtime.zip -DestinationPath wasmtime -Force
-          Copy-Item wasmtime/wasmtime-v50.0.0-x86_64-windows/wasmtime.exe -Destination $env:GITHUB_WORKSPACE/wasmtime.exe
-          "$env:GITHUB_WORKSPACE\wasmtime.exe" --version
+          Copy-Item wasmtime/wasmtime-v50.0.0-x86_64-windows/wasmtime.exe -Destination $env:RUNNER_TEMP/wasmtime.exe
+          # The runner puts the folder on PATH for the steps that follow.
+          "$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & "$env:RUNNER_TEMP/wasmtime.exe" --version
       - run: cargo test --locked
