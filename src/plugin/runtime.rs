@@ -395,6 +395,12 @@ fn text_of(outcome: &rmcp::model::CallToolResult) -> anyhow::Result<String> {
 mod tests {
     use super::*;
 
+    /// The program named, if it is on this computer.
+    pub(super) fn which(program: &str) -> Option<PathBuf> {
+        let path = std::env::var_os("PATH")?;
+        std::env::split_paths(&path).map(|dir| dir.join(program)).find(|candidate| candidate.is_file())
+    }
+
     /// A manifest that asks for what the test needs.
     fn manifest(permissions: &str) -> super::super::PluginManifest {
         super::super::PluginManifest::parse(&format!(
@@ -461,11 +467,12 @@ mod live_tests {
     use crate::plugin::PluginManifest;
     use std::path::PathBuf;
 
-    /// The template's module, if it has been built.
+    /// The template's module, if it has been built and there is a `wasmtime` to run it.
     ///
-    /// A checkout without the wasm target still passes: the test that needs the module is
-    /// skipped rather than failing.
+    /// A checkout without the wasm target, or a computer without `wasmtime`, still passes:
+    /// the tests that need them are skipped rather than failing.
     fn module() -> Option<PathBuf> {
+        super::tests::which("wasmtime")?;
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("templates/plugin-hello/target/wasm32-wasip1/release/plugin_hello.wasm");
         path.exists().then_some(path)
@@ -588,8 +595,9 @@ mod live_tests {
 mod supervisor_tests {
     use super::*;
 
-    /// The plugin that never answers, if it has been built.
+    /// The plugin that never answers, if it has been built and there is a `wasmtime` to run it.
     fn hang_module() -> Option<PathBuf> {
+        super::tests::which("wasmtime")?;
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("templates/plugin-hang/target/wasm32-wasip1/release/plugin_hang.wasm");
         path.exists().then_some(path)
