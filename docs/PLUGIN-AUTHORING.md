@@ -32,7 +32,12 @@ answers three things:
 - `tools/call` — what a tool says.
 
 The template writes all three by hand, so a plugin needs no library and no async runtime. That
-keeps the module small: the template's is about 100 KB.
+keeps the module small: the template's is about 120 KB.
+
+The template also shows how a plugin asks the board something, which is described below. The
+standard input and the standard output are held once, by the loop that reads the board's
+messages; a tool that asks the board a question writes to that same output and reads the
+answer from that same input, so there is one lock on each and not two.
 
 ## The manifest
 
@@ -71,6 +76,12 @@ title it gives shows in place of the column's name. `hook` and `view` are descri
 | `{ "net": ["api.github.com"] }` | Reach the network, to the named hosts only |
 | `{ "fs": "/some/folder" }` | See that folder on this computer |
 
+A host may be named exactly, or with a leading `*.` for the hosts under it:
+`{ "net": ["*.gitlab.com"] }`.
+
+`board:read` and `board:write` are separate. A plugin that may write asks for both: writing
+implies reading nothing by itself.
+
 **Transport.** `wasm` for a module the board runs, `remote` for an MCP server somewhere else.
 
 **Values the user gives.** `user_config` names the settings the plugin needs. A `sensitive` one
@@ -78,7 +89,9 @@ is a secret: the board keeps it out of the manifest and out of the board's expor
 
 ## Permissions and the sandbox
 
-The board enforces what the plugin may do, not the plugin itself.
+The board enforces what the plugin may do, not the plugin itself. There is one place a
+permission is checked, and every path a plugin has to the outside goes through it: a plugin
+that asked for nothing gets nothing.
 
 - **The board's own data** goes through the host, not through the plugin's filesystem. A plugin
   that wants the board reads and writes it through the board's API, and only when the manifest
@@ -88,6 +101,103 @@ The board enforces what the plugin may do, not the plugin itself.
 - **The filesystem** is limited to the folders the manifest named.
 - **Time and memory** are bounded: a call that takes too long is stopped, and the plugin's
   process dies with it.
+
+The check comes **before** the act, never after. A plugin that may not write a task never gets
+one written, even for a moment.
+
+### The board
+
+A plugin reads and writes the board by asking the host, over the same connection the board
+uses to call the plugin's tools. The plugin sends a `craft-zero/board` request and waits for
+the answer:
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "method": "craft-zero/board",
+  "params": { "action": "list_tasks", "project": "api" } }
+```
+
+The answer carries the projects or the tasks, in the fields a plugin acts on:
+
+```json
+{ "message": "3 tasks.",
+  "tasks": [ { "key": "api#12", "title": "Ship it", "status": "todo",
+               "project": "api", "tags": ["bug"], "comments": 2 } ] }
+```
+
+The actions are:
+
+| Action | What it does | Needs |
+| --- | --- | --- |
+| `list_projects` | The projects the board has | `board:read` |
+| `list_tasks` | The tasks in a project, or in all of them | `board:read` |
+| `get_task` | One task, by its key | `board:read` |
+| `create_task` | A new task | `board:write` |
+| `update_task` | A change to a task | `board:write` |
+| `comment` | A comment on a task | `board:write` |
+| `delete_task` | A task removed | `board:write` |
+
+`board:write` does not open the board for reading on its own: a plugin that may write asks
+for both.
+
+A plugin that asks for nothing gets an error that says so, and the plugin can pass that on
+rather than inventing an answer.
+
+### The network
+
+A plugin has no network of its own. `wasmtime` gives a WebAssembly module no sockets at
+all, so the only way out is to ask the host, which fetches the page itself:
+
+```json
+{ "jsonrpc": "2.0", "id": 2, "method": "craft-zero/http",
+  "params": { "method": "get", "url": "https://api.github.com/repos/acme/api/issues" } }
+```
+
+The host checks the host the address names against the manifest's `net` list before it
+fetches anything. A host that is not named is not reached. The list may name a host exactly
+or with a leading `*.` for the hosts under it:
+
+```jsonc
+{ "net": ["api.github.com", "*.gitlab.com"] }
+```
+
+Two things are worth knowing. The host sees every request the plugin makes, so a plugin that
+may reach a host can learn what is on it. And the rule is by host, not by path: a plugin
+allowed to reach `api.github.com` can reach any address that host answers for, including one
+that redirects elsewhere.
+
+An address that names a private network is refused whatever the manifest says, so a plugin
+cannot reach the computer's own network and the things behind it.
+
+### The filesystem
+
+A plugin that has an `fs` permission sees that folder and no other. The board opens the
+folder when it starts the plugin, and `wasmtime` opens nothing else: a plugin that named no
+folder sees no folder at all.
+
+The folder is opened under a name of its own (`/plugin/0`, `/plugin/1`), so a plugin cannot
+guess a path it was not given.
+
+A plugin that wants a file the board holds can ask for it, and the host checks the same rule
+again:
+
+```json
+{ "jsonrpc": "2.0", "id": 3, "method": "craft-zero/file",
+  "params": { "path": "/some/folder/report.json" } }
+```
+
+The path is compared as a path, so `..` cannot walk out of the folder, and it is resolved
+before it is read, so a symbolic link cannot step outside either.
+
+### Time and memory
+
+A call that takes more than 30 seconds is stopped, and the plugin's process dies with it.
+
+The memory a plugin may use is bounded: the board refuses to start a plugin whose module
+would grow past 64 MiB.
+
+The `wasmtime` command line has no limit that resets per call — `-W fuel` and `-W timeout`
+both count for the whole life of the process, so neither can bound a single call of a
+long-lived plugin. The board's own timeout is what stops a call that takes too long.
 
 ## Hearing about changes
 
@@ -145,6 +255,10 @@ marketplace that is broken or tampered with cannot hand the board a plugin that 
 
 - It cannot see the board's database file, only what the board hands it.
 - It cannot change the host's settings, or start other programs.
+- It cannot reach the network on its own: `wasmtime` gives a WebAssembly module no sockets,
+  so every request goes through the host, which checks it against the manifest's list.
+- It cannot see a folder the manifest did not name, and it cannot walk out of one with `..`
+  or through a symbolic link.
 - It cannot outlive the board: the board kills it when it stops.
 
 The plugin runs third-party code on the user's computer, so the board asks before an install and
