@@ -657,6 +657,10 @@ struct Board {
     /// shows its own name.
     column_titles: std::collections::BTreeMap<String, String>,
     tasks: Vec<store::Task>,
+    /// The fields the board has, by name and what they hold.
+    ///
+    /// A field a plugin brought is here, so the board's page shows it like any other.
+    fields: Vec<crate::schema::Field>,
     version: &'static str,
 }
 
@@ -683,6 +687,7 @@ async fn board(State(home): Shared, Query(q): Query<BoardQuery>) -> Response {
             statuses: s.all_statuses()?,
             column_titles: crate::plugin::column_titles(s),
             tasks,
+            fields: crate::schema::fields(s)?,
             version: update::CURRENT,
         })
     })
@@ -979,6 +984,12 @@ struct Patch {
     priority: Option<String>,
     url: Option<String>,
     waits_on: Option<String>,
+    /// The columns that hold data, by name.
+    ///
+    /// A field a plugin brought is sent like any other: the board's own fields are the
+    /// ones above, and everything else is data the board keeps.
+    #[serde(flatten)]
+    fields: std::collections::HashMap<String, serde_json::Value>,
 }
 
 async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Patch>) -> Response {
@@ -998,6 +1009,7 @@ async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Pat
                 waits_on: p.waits_on,
                 escalated: None,
                 taken_by: None,
+                fields: p.fields,
             },
         )
     })

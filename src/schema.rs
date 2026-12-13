@@ -380,6 +380,35 @@ pub fn add_column(store: &Store, table: &str, column: &Column) -> store::Result<
     Ok(())
 }
 
+/// A field the board has: a column that holds data rather than the board's own meaning.
+#[derive(Debug, Clone, Serialize)]
+pub struct Field {
+    /// The column's name, as the board keeps it.
+    pub name: String,
+    /// What it holds.
+    pub kind: ColumnKind,
+    /// The name the board shows, when it is different from the column's own.
+    ///
+    /// A field a plugin brings is shown under the name the plugin gave it, without the
+    /// plugin's own mark, so the board reads as it always did.
+    pub label: String,
+}
+
+/// The fields the board has, as the board shows them.
+pub fn fields(store: &Store) -> store::Result<Vec<Field>> {
+    let mut out = Vec::new();
+    for column in data_columns(store, TASKS)? {
+        let label = match column.name.split_once('_') {
+            // The plugin's name is the first part, so the field is shown under the name the
+            // plugin gave it.
+            Some((_, rest)) if !rest.is_empty() => rest.to_string(),
+            _ => column.name.clone(),
+        };
+        out.push(Field { name: column.name.clone(), kind: column.kind, label });
+    }
+    Ok(out)
+}
+
 /// The shape of the board, as the board shows it: the tables and their columns.
 #[derive(Debug, Clone, Serialize)]
 #[allow(dead_code, reason = "the board's page shows the shape, with the fields")]

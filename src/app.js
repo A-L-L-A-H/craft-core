@@ -1101,11 +1101,26 @@ function highlight(name, root, words) {
 }
 
 function summary(t, ...extra) {
-  const chips = [...extra.filter(Boolean), ...(isPropertyHidden("tags") ? [] : t.tags.map((tag) => el("span", { class: "tag" }, tag)))];
+  const chips = [...extra.filter(Boolean), ...(isPropertyHidden("tags") ? [] : t.tags.map((tag) => el("span", { class: "tag" }, tag))),
+               ...fieldChips(t)];
   return [
     t.description ? el("span", { class: "desc" }, plainText(t.description)) : null,
     chips.length ? el("span", { class: "tags" }, chips) : null,
   ];
+}
+
+// The fields a plugin brought, shown as they are. A task that has none shows nothing.
+function fieldChips(t) {
+  const fields = state.board?.fields || [];
+  if (!fields.length || !t.extras) return [];
+  const chips = [];
+  for (const field of fields) {
+    const value = t.extras[field.name];
+    if (value == null || value === "") continue;
+    const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+    chips.push(el("span", { class: "tag field", title: `${field.label}: ${text}` }, `${field.label}: ${text}`));
+  }
+  return chips;
 }
 
 // "P1", or "" for a task without a priority.
@@ -1540,6 +1555,7 @@ async function refreshTask() {
   $("#p-blocks-row").hidden = !blocks.length;
   $("#p-created").replaceChildren(timeEl(task.created_at));
   $("#p-updated").replaceChildren(timeEl(task.updated_at));
+  renderFields(task);
   $("#p-comment-count").textContent = comments.length ? String(comments.length) : "";
   $("#p-images").replaceChildren(...images.filter((i) => i.comment_id === null).map((i) =>
     thumb(i.file, async () => {
@@ -1555,6 +1571,28 @@ async function refreshTask() {
                        onclick: () => deleteComment(c) }, icon("trash"))),
       c.body ? body : null,
       attached.length ? el("div", { class: "thumbs" }, attached.map((i) => thumb(i.file))) : null);
+  }));
+}
+
+// The fields a plugin brought, shown in the task's panel and editable there.
+function renderFields(task) {
+  const box = $("#p-fields");
+  if (!box) return;
+  const fields = state.board?.fields || [];
+  if (!fields.length) { box.replaceChildren(); return; }
+  box.replaceChildren(...fields.map((field) => {
+    const value = task.extras?.[field.name];
+    const shown = value == null ? "" : (typeof value === "object" ? JSON.stringify(value) : String(value));
+    const input = el("input", { class: "inline", value: shown, "data-field": field.name,
+                                placeholder: field.label, autocomplete: "off", spellcheck: "false" });
+    input.addEventListener("change", async () => {
+      try {
+        await api("PATCH", `/tasks/${task.id}`, { [field.name]: input.value });
+        await refreshTask();
+        loadBoard();
+      } catch (err) { toast(err.message); }
+    });
+    return el("div", { "data-prop": field.name }, `${field.label} `, el("span", {}, input));
   }));
 }
 

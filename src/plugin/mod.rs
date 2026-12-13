@@ -314,7 +314,34 @@ fn sync_columns(home: &Home, manifest: &PluginManifest) -> Result<()> {
     for column in wanted {
         store.set_plugin_column(&column, true)?;
     }
+    sync_fields(&store, manifest)?;
     Ok(())
+}
+
+/// Makes the fields a plugin brings.
+///
+/// A field is a column every task can have. It is made when the plugin is installed, and
+/// it stays when the plugin is taken away: the tasks that hold it still do, and a plugin
+/// that is installed again finds it already there.
+fn sync_fields(store: &Store, manifest: &PluginManifest) -> Result<()> {
+    if !manifest.craft_zero.capabilities.contains(&Capability::Field) {
+        return Ok(());
+    }
+    for (name, kind) in &manifest.craft_zero.fields {
+        // The plugin's name keeps two plugins' fields apart, as it does for columns.
+        let column = crate::schema::Column::data(&field_name(&manifest.name, name), *kind);
+        crate::schema::add_column(store, crate::schema::TASKS, &column)?;
+    }
+    Ok(())
+}
+
+/// The name of the field a plugin brings.
+///
+/// The plugin's name keeps two plugins' fields apart, so one plugin's field never takes
+/// another's place. A dot would say so, but a column's name goes into SQL as it is, so
+/// the two are joined by an underscore instead.
+pub fn field_name(plugin: &str, field: &str) -> String {
+    format!("{plugin}_{field}")
 }
 
 /// The column a plugin brings. The plugin's name keeps two plugins' columns apart.
@@ -420,6 +447,8 @@ pub enum Capability {
     Tool,
     /// A column of its own, like backlog and closed.
     Column,
+    /// A field of its own, that every task can hold.
+    Field,
     /// A panel of its own on the board.
     View,
     /// Called when something on the board changes.
@@ -522,6 +551,13 @@ pub struct CraftZero {
     /// Arguments for the module, if it takes any.
     #[serde(default)]
     pub args: Vec<String>,
+    /// The fields this plugin brings, by name and what they hold.
+    ///
+    /// A field is a column every task can have. The board makes it when the plugin is
+    /// installed, and keeps it when the plugin is taken away: the tasks that hold it still
+    /// do.
+    #[serde(default)]
+    pub fields: std::collections::BTreeMap<String, crate::schema::ColumnKind>,
 }
 
 /// A value the user fills in for the plugin, like an API key.
@@ -1005,5 +1041,135 @@ mod tests {
         let changed = registry::Registry { plugins: vec![changed] };
         let err = install_from_registry(&home, &changed, "hello").unwrap_err().to_string();
         assert!(err.contains("changed its key"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use crate::home::Home;
+    use crate::store::TaskPatch;
+
+    /// A board with a store, for the tests that need one.
+    fn board() -> (tempfile::TempDir, Home) {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = Home::open(tmp.path().join("home").to_path_buf()).unwrap();
+        home.store().unwrap().migrate().unwrap();
+        (tmp, home)
+    }
+
+    /// A manifest that brings a field.
+    fn manifest_with_field() -> PluginManifest {
+        PluginManifest::parse(
+            r#"{
+              "manifest_version": "0.3",
+              "name": "crm",
+              "version": "1.0.0",
+              "craft_zero": {
+                "capabilities": ["field"],
+                "permissions": ["board:read", "board:write"],
+                "transport": "wasm",
+                "entry": "crm.wasm",
+                "fields": { "customer_id": "text" }
+              }
+            }"#,
+        )
+        .unwrap()
+    }
+
+    /// A plugin that brings a field makes the column, and the column is in the shape.
+    #[test]
+    fn a_plugin_that_brings_a_field_makes_the_column() {
+        let (_dir, home) = board();
+        let manifest = manifest_with_field();
+        sync_columns(&home, &manifest).unwrap();
+
+        let store = home.store().unwrap();
+        let columns = crate::schema::columns(&store, crate::schema::TASKS).unwrap();
+        assert!(columns.iter().any(|c| c.name == "crm_customer_id" && !c.core), "{columns:?}");
+    }
+
+    /// The column is really in the database, so a task can hold it.
+    #[test]
+    fn the_column_is_in_the_database() {
+        let (_dir, home) = board();
+        sync_columns(&home, &manifest_with_field()).unwrap();
+
+        let store = home.store().unwrap();
+        let names: Vec<String> = store
+            .conn()
+            .prepare("PRAGMA table_info(tasks)")
+            .unwrap()
+            .query_map([], |r| r.get(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(names.contains(&"crm_customer_id".to_string()), "{names:?}");
+    }
+
+    /// A value written to the column is read back.
+    #[test]
+    fn a_value_in_the_field_is_read_back() {
+        let (_dir, home) = board();
+        sync_columns(&home, &manifest_with_field()).unwrap();
+
+        let store = home.store().unwrap();
+        let project = store.create_project("api", "", None).unwrap();
+        let task = store.create_task(project.id, "A customer", "").unwrap();
+        store
+            .update_task(
+                task.id,
+                TaskPatch {
+                    fields: [("crm_customer_id".to_string(), serde_json::Value::from("acme"))].into_iter().collect(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        let read = store.get_task(task.id).unwrap();
+        assert_eq!(read.extras.get("crm_customer_id"), Some(&serde_json::Value::from("acme")));
+    }
+
+    /// A field the board does not have is refused rather than written.
+    #[test]
+    fn a_field_the_board_does_not_have_is_refused() {
+        let (_dir, home) = board();
+        let store = home.store().unwrap();
+        let project = store.create_project("api", "", None).unwrap();
+        let task = store.create_task(project.id, "A task", "").unwrap();
+        let err = store
+            .update_task(
+                task.id,
+                TaskPatch {
+                    fields: [("nope".to_string(), serde_json::Value::from("x"))].into_iter().collect(),
+                    ..Default::default()
+                },
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no field named"), "{err}");
+    }
+
+    /// Two plugins' fields do not take each other's place.
+    #[test]
+    fn two_plugins_fields_do_not_take_each_others_place() {
+        assert_eq!(field_name("crm", "customer_id"), "crm_customer_id");
+        assert_eq!(field_name("billing", "customer_id"), "billing_customer_id");
+        assert_ne!(field_name("crm", "id"), field_name("billing", "id"));
+    }
+
+    /// A plugin that brings no field changes nothing.
+    #[test]
+    fn a_plugin_that_brings_no_field_changes_nothing() {
+        let (_dir, home) = board();
+        let manifest = PluginManifest::parse(
+            r#"{"manifest_version":"0.3","name":"p","version":"1.0.0",
+               "craft_zero":{"capabilities":["tool"],"transport":"wasm","entry":"p.wasm"}}"#,
+        )
+        .unwrap();
+        sync_columns(&home, &manifest).unwrap();
+        let store = home.store().unwrap();
+        let data = crate::schema::data_columns(&store, crate::schema::TASKS).unwrap();
+        assert!(data.is_empty(), "{data:?}");
     }
 }

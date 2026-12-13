@@ -390,6 +390,12 @@ pub struct TaskPatch {
     pub escalated: Option<bool>,
     /// Who takes it, on a move to doing. Leaving doing clears it.
     pub taken_by: Option<String>,
+    /// The columns that hold data, by name.
+    ///
+    /// A column a plugin brought is written here, like any other column, and the board's
+    /// own columns keep their own fields above: a plugin's column never takes the place of
+    /// one of them.
+    pub fields: HashMap<String, serde_json::Value>,
 }
 
 /// The most a comment saved with a task edit (`update_task`'s `comment`) can hold: 16 KiB of
@@ -417,6 +423,9 @@ pub const CLOSED: &str = "closed";
 pub const FINISHED: [&str; 2] = [DONE, CLOSED];
 
 /// What a task shows besides its id, title and status; each can be turned off in Settings.
+///
+/// These are the board's own. A field a plugin brought is one too, so it can be turned off
+/// like any other: the board's own list is here, and the fields are added to it.
 const PROPERTIES: [&str; 10] =
     ["description", "priority", "tags", "url", "human", "waiting", "created", "updated", "comments", "images"];
 
@@ -450,6 +459,14 @@ impl Store {
         };
         let statuses = on(BACKLOG).into_iter().chain(STATUSES).chain(on(CLOSED)).map(String::from).collect();
         Ok(Self { conn, statuses, _lock: lock })
+    }
+
+    /// The columns that hold data, by name.
+    ///
+    /// A column a plugin brought is one of these: the board's own columns are the ones
+    /// with a meaning, and these are the ones that hold what a plugin put there.
+    pub fn data_fields(&self) -> Result<Vec<String>> {
+        crate::schema::data_names(self, crate::schema::TASKS)
     }
 
     /// The columns a plugin brought, in the order they were added. A column lives in `meta`
@@ -515,6 +532,16 @@ impl Store {
         })
     }
 
+    /// The properties a task shows, each of which can be turned off in Settings.
+    ///
+    /// The board's own are always there; a field a plugin brought joins them, so it can be
+    /// turned off like any other.
+    pub fn properties(&self) -> Result<Vec<String>> {
+        let mut out: Vec<String> = PROPERTIES.iter().map(|p| p.to_string()).collect();
+        out.extend(self.data_fields()?);
+        Ok(out)
+    }
+
     /// The properties turned off in Settings: off the board, and out of what agents get.
     pub fn hidden_properties(&self) -> Result<Vec<String>> {
         let hidden: Option<String> = self
@@ -525,7 +552,7 @@ impl Store {
     }
 
     pub fn set_property(&self, property: &str, visible: bool) -> Result<()> {
-        if !PROPERTIES.contains(&property) {
+        if !self.properties()?.iter().any(|p| p == property) {
             return Err(Error::Invalid(format!("unknown property {property:?}")));
         }
         self.write(|c| {
@@ -1308,7 +1335,7 @@ impl Store {
 
     fn search_seeing(&self, query: &str, limit: Option<usize>, hidden: &[String]) -> Result<Vec<Task>> {
         self.add_has_word()?;
-        let filter = Filter::new(query, 2, hidden);
+        let filter = Filter::new(query, 2, hidden, self.data_fields()?);
         // SQLite reads a negative LIMIT as no limit.
         let limit = limit.map_or(-1, |n| n as i64);
         let (task_select, names, data) = self.task_select()?;
@@ -1478,6 +1505,35 @@ impl Store {
         Ok(Edit { patch, title, url, tags, priority })
     }
 
+    /// Writes one column that holds data.
+    ///
+    /// The column's name goes into SQL as it is, so it is checked against the shape first:
+    /// a name that is not a column of the board is refused rather than written.
+    fn write_field(&self, c: &Connection, id: i64, name: &str, value: &serde_json::Value) -> Result<()> {
+        let columns = crate::schema::data_columns(self, crate::schema::TASKS)?;
+        let Some(column) = columns.iter().find(|c| c.name == name) else {
+            return Err(Error::Invalid(format!("the board has no field named {name:?}")));
+        };
+        let text = match column.kind {
+            crate::schema::ColumnKind::Number => match value {
+                serde_json::Value::Number(n) => n.to_string(),
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            },
+            crate::schema::ColumnKind::Bool => match value {
+                serde_json::Value::Bool(b) => (if *b { "1" } else { "0" }).to_string(),
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            },
+            _ => match value {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            },
+        };
+        c.execute(&format!("UPDATE tasks SET {name} = ?1 WHERE id = ?2"), rusqlite::params![text, id])?;
+        Ok(())
+    }
+
     /// Runs in the caller's write, on its connection `c`: a later failure there undoes it.
     fn apply_edit(&self, c: &Connection, id: i64, edit: &Edit) -> Result<()> {
         let patch = edit.patch;
@@ -1520,6 +1576,12 @@ impl Store {
                 taken_by
             ],
         )?;
+        // The columns that hold data are written on their own, so the statement above does
+        // not have to know which columns there are. A column the board does not know is
+        // refused, so a plugin cannot write to a column that is not there.
+        for (name, value) in &patch.fields {
+            self.write_field(c, id, name, value)?;
+        }
         // The events trigger doesn't watch escalated: one that changes in place is written here.
         let escalation = status.is_none() && escalated.is_some_and(|e| e != current.escalated);
         let waits = match &patch.waits_on {
@@ -1654,7 +1716,7 @@ impl Store {
             Filter::default()
         } else {
             self.add_has_word()?;
-            Filter::new(query, 3, hidden)
+            Filter::new(query, 3, hidden, self.data_fields()?)
         };
         let sql = format!(
             "FROM tasks t JOIN projects p ON p.id = t.project_id
@@ -1918,11 +1980,13 @@ struct Filter {
     sql: String,
     values: Vec<String>,
     first: usize,
+    /// The columns that hold data, by name, so a field a plugin brought can be looked for.
+    fields: Vec<String>,
 }
 
 impl Filter {
-    fn new(query: &str, first: usize, hidden: &[String]) -> Self {
-        let mut filter = Self { first, ..Default::default() };
+    fn new(query: &str, first: usize, hidden: &[String], fields: Vec<String>) -> Self {
+        let mut filter = Self { first, fields, ..Default::default() };
         for (part, quoted) in query_parts(query).into_iter().take(10) {
             let part = part.to_lowercase();
             let qualifier = if quoted { None } else { filter.qualifier(&part, hidden) };
@@ -2001,6 +2065,11 @@ impl Filter {
             ("has" | "no", "priority") => "t.priority IS NOT NULL".to_string(),
             ("has" | "no", "comments") => format!("{COMMENT_COUNT} > 0"),
             ("has" | "no", "images") => format!("{IMAGE_COUNT} > 0"),
+            // A column that holds data, brought by a plugin. Its name goes into SQL as it
+            // is, so it is checked against the columns the board has first.
+            _ if self.fields.iter().any(|f| f == name) => {
+                format!("has_word(coalesce(t.{name}, ''), {})", self.bind(value))
+            }
             _ => return None,
         };
         Some(if negated != (name == "no") { format!("NOT ({sql})") } else { sql })
@@ -3851,5 +3920,80 @@ mod tests {
         assert!(s.move_tasks(&[b, 99999], "doing", None).is_err());
         assert!(order("todo").contains(&b));
         assert!(s.move_tasks(&[b], "nope", None).is_err());
+    }
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+
+    /// A board with a store, for the tests that need one.
+    fn store() -> (tempfile::TempDir, Store) {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = crate::home::Home::open(tmp.path().join("home").to_path_buf()).unwrap();
+        home.store().unwrap().migrate().unwrap();
+        let store = home.store().unwrap();
+        (tmp, store)
+    }
+
+    /// A board with a field a plugin brought.
+    fn store_with_field() -> (tempfile::TempDir, Store) {
+        let (tmp, store) = store();
+        crate::schema::add_column(
+            &store,
+            crate::schema::TASKS,
+            &crate::schema::Column::data("crm_customer_id", crate::schema::ColumnKind::Text),
+        )
+        .unwrap();
+        (tmp, store)
+    }
+
+    /// A field a plugin brought can be looked for, like any other column.
+    #[test]
+    fn a_field_can_be_looked_for() {
+        let (_tmp, s) = store_with_field();
+        let p = s.create_project("api", "", None).unwrap();
+        let task = s.create_task(p.id, "A task", "").unwrap();
+        s.update_task(
+            task.id,
+            TaskPatch {
+                fields: [("crm_customer_id".to_string(), serde_json::Value::from("acme"))].into_iter().collect(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let found = s.search_for_agent("crm_customer_id:acme").unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].id, task.id);
+    }
+
+    /// A field that is not there is not looked for: the query finds nothing, and the board
+    /// does not write to a column that does not exist.
+    #[test]
+    fn a_field_that_is_not_there_finds_nothing() {
+        let (_tmp, s) = store();
+        let p = s.create_project("api", "", None).unwrap();
+        s.create_task(p.id, "A task", "").unwrap();
+        let found = s.search_for_agent("nope:acme").unwrap();
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    /// A field is a property like any other, so it can be turned off in Settings.
+    #[test]
+    fn a_field_is_a_property_that_can_be_turned_off() {
+        let (_tmp, s) = store_with_field();
+        assert!(s.properties().unwrap().contains(&"crm_customer_id".to_string()));
+        s.set_property("crm_customer_id", false).unwrap();
+        assert!(s.hidden_properties().unwrap().contains(&"crm_customer_id".to_string()));
+    }
+
+    /// The fields the board has are the ones a plugin brought, and no others.
+    #[test]
+    fn the_fields_the_board_has_are_the_ones_a_plugin_brought() {
+        let (_tmp, s) = store();
+        assert!(s.data_fields().unwrap().is_empty());
+        let (_tmp, s) = store_with_field();
+        assert_eq!(s.data_fields().unwrap(), ["crm_customer_id".to_string()]);
     }
 }

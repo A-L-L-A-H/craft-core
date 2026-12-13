@@ -411,6 +411,17 @@ struct LinkRepoArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct SetFieldArgs {
+    /// Like api#12.
+    #[schemars(with = "String")]
+    id: TaskKey,
+    /// The field to set, by name. A field is one a plugin brought, like crm_customer_id.
+    field: String,
+    /// The value to set.
+    value: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct NextTaskArgs {
     /// Slug, or "all".
     project: Option<String>,
@@ -664,6 +675,7 @@ impl CraftZero {
                         waits_on: args.waits_on,
                         escalated: args.escalated,
                         taken_by,
+                        fields: std::collections::HashMap::new(),
                     },
                     comment,
                 )?;
@@ -724,6 +736,21 @@ impl CraftZero {
                         })
                     }
                 }
+            })
+            .await)
+    }
+
+    #[tool(description = "Set a field on a task. A field is one a plugin brought, like a customer id.")]
+    async fn set_field(&self, Parameters(args): Parameters<SetFieldArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self
+            .run(move |_, store| {
+                let task = args.id.find(store)?;
+                let patch = TaskPatch {
+                    fields: [(args.field.clone(), serde_json::Value::from(args.value.clone()))].into_iter().collect(),
+                    ..Default::default()
+                };
+                let after = store.update_task(task.id, patch)?;
+                Ok(format!("Set {} on {}.", args.field, after.key()))
             })
             .await)
     }
@@ -897,6 +924,20 @@ fn task_detail(ctx: &Ctx, store: &Store, t: &Task) -> store::Result<String> {
     }
     if t.escalated {
         out.push_str(", escalated to the user");
+    }
+    // The fields a plugin brought, each on its own line so a long value has room.
+    for (name, value) in &t.extras {
+        if !shown(&hidden, name) {
+            continue;
+        }
+        let text = match value {
+            serde_json::Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let _ = write!(out, "\n{name}: {text}");
     }
     if shown(&hidden, "created") {
         let _ = write!(out, ", created {created}");
@@ -1483,9 +1524,11 @@ mod tests {
     }
 
     #[test]
-    fn update_task_takes_an_optional_comment_and_escalation_and_the_tool_list_keeps_ten_tools() {
+    fn update_task_takes_an_optional_comment_and_escalation_and_the_tool_list_keeps_its_tools() {
         let router = CraftZero::tools();
-        assert_eq!(router.map.len(), 10);
+        // The board's own tools, and the one that sets a field a plugin brought.
+        assert_eq!(router.map.len(), 11);
+        assert!(router.map.values().any(|r| r.attr.name == "set_field"));
         let route = router.map.values().find(|r| r.attr.name == "update_task").unwrap();
         let schema = &route.attr.input_schema;
         assert_eq!(schema["properties"]["comment"]["type"], "string");
