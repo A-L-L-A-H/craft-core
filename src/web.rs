@@ -857,12 +857,18 @@ struct NewTask {
     title: String,
     description: Option<String>,
     status: Option<String>,
+    /// The columns that hold data, by name.
+    ///
+    /// A field a plugin brought is sent like any other: the board's own fields are the ones
+    /// above, and everything else is data the board keeps.
+    #[serde(flatten)]
+    fields: std::collections::HashMap<String, serde_json::Value>,
 }
 
 async fn create_task(State(home): Shared, Json(t): Json<NewTask>) -> Response {
     with_store(home, move |_, s| {
         let project = s.find_project(&t.project)?;
-        let patch = TaskPatch { description: t.description, status: t.status, ..Default::default() };
+        let patch = TaskPatch { description: t.description, status: t.status, fields: t.fields, ..Default::default() };
         s.create_task_in(project.id, &t.title, patch)
     })
     .await

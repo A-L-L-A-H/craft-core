@@ -1421,6 +1421,11 @@ impl Store {
                 params![project_id, title, description, status, position, tags, patch.human.unwrap_or(false), priority],
             )?;
             let id = c.last_insert_rowid();
+            // The columns that hold data are written on their own, so the statement above
+            // does not have to know which columns there are.
+            for (name, value) in &patch.fields {
+                self.write_field(c, id, name, value)?;
+            }
             if let Some(keys) = &patch.waits_on {
                 // Part of task.created.
                 self.set_waits(c, id, keys)?;
@@ -3966,6 +3971,27 @@ mod field_tests {
         let found = s.search_for_agent("crm_customer_id:acme").unwrap();
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].id, task.id);
+    }
+
+    /// A field can be set when the task is made, not only after.
+    #[test]
+    fn a_field_can_be_set_when_the_task_is_made() {
+        let (_tmp, s) = store_with_field();
+        let p = s.create_project("api", "", None).unwrap();
+        let task = s
+            .create_task_in(
+                p.id,
+                "A customer",
+                TaskPatch {
+                    fields: [("crm_customer_id".to_string(), serde_json::Value::from("acme"))].into_iter().collect(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(task.extras.get("crm_customer_id"), Some(&serde_json::Value::from("acme")));
+        // And it is still there when the task is read again.
+        let read = s.get_task(task.id).unwrap();
+        assert_eq!(read.extras.get("crm_customer_id"), Some(&serde_json::Value::from("acme")));
     }
 
     /// A field that is not there is not looked for: the query finds nothing, and the board
