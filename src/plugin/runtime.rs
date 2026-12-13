@@ -415,6 +415,15 @@ mod tests {
         .unwrap()
     }
 
+    /// A manifest that may see the folder.
+    ///
+    /// The path goes into the manifest as JSON, so it is written as JSON: a Windows path
+    /// holds a backslash, which JSON gives a meaning of its own.
+    fn manifest_for(folder: &Path) -> super::super::PluginManifest {
+        let folder = serde_json::to_string(&folder.display().to_string()).unwrap();
+        manifest(&format!(r#"[{{"fs":{folder}}}]"#))
+    }
+
     /// A plugin that may see one folder sees that folder and no other.
     #[test]
     fn a_plugin_sees_only_the_folders_it_named() {
@@ -426,7 +435,7 @@ mod tests {
         std::fs::write(inside.join("f.txt"), "secret").unwrap();
         std::fs::write(outside.join("f.txt"), "other").unwrap();
 
-        let m = manifest(&format!(r#"[{{"fs":"{}"}}]"#, inside.display()));
+        let m = manifest_for(&inside);
         // The folder the manifest named is inside it.
         assert!(m.sees(&inside.join("f.txt")));
         // A folder it did not name is not.
