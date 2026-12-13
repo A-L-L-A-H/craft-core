@@ -21,8 +21,8 @@ jobs:
       # The latest stable Rust, not whichever one the runner image ships.
       - run: rustup update stable --no-self-update && rustup default stable
       - run: rustup component add rustfmt clippy
-      - cargo fmt --check
-      - cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
       # The plugin templates are built for the WebAssembly target, so the tests that run a
       # real plugin have something to run. The target is added only for this, so the host's
       # own binary is not built for it.
