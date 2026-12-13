@@ -1,6 +1,6 @@
 [package]
 name = "craft-zero"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2024"
 rust-version = "1.89"
 description = "A self-hosted work board for humans and agents. One 5.4 MB binary, starts in 3 ms, zero setup."
