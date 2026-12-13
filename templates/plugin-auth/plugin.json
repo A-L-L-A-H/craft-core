@@ -1,0 +1,13 @@
+{
+  "manifest_version": "0.3",
+  "name": "auth",
+  "version": "0.1.0",
+  "description": "A plugin that says who someone is, to start from.",
+  "author": { "name": "CraftZero" },
+  "craft_zero": {
+    "capabilities": ["tool"],
+    "permissions": ["auth:judge"],
+    "transport": "wasm",
+    "entry": "auth.wasm"
+  }
+}

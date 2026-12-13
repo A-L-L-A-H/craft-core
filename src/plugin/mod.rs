@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::home::Home;
 use crate::store::{self, Store};
 
+pub mod auth;
 pub mod board;
 pub mod file;
 pub mod hook;
@@ -28,6 +29,8 @@ pub enum Action {
     ReadBoard,
     /// Change the board's tasks and projects.
     WriteBoard,
+    /// Say who someone is, when the board asks.
+    AuthJudge,
     /// Reach a host on the network.
     Net(String),
     /// See a path on this computer.
@@ -464,6 +467,9 @@ pub enum Permission {
     /// Change the board's tasks and projects.
     #[serde(rename = "board:write")]
     BoardWrite,
+    /// Say who someone is, when the board asks.
+    #[serde(rename = "auth:judge")]
+    AuthJudge,
     /// Reach the network, to the named hosts only.
     #[serde(rename = "net")]
     Net(Vec<String>),
@@ -478,6 +484,7 @@ impl Permission {
         match self {
             Permission::BoardRead => "read the board".into(),
             Permission::BoardWrite => "change the board".into(),
+            Permission::AuthJudge => "say who someone is".into(),
             Permission::Net(hosts) if hosts.is_empty() => "reach the network".into(),
             Permission::Net(hosts) => format!("reach {}", hosts.join(", ")),
             Permission::Fs(path) => format!("see {path}"),
@@ -493,6 +500,7 @@ impl Permission {
         match (self, action) {
             (Permission::BoardRead, Action::ReadBoard) => true,
             (Permission::BoardWrite, Action::WriteBoard) => true,
+            (Permission::AuthJudge, Action::AuthJudge) => true,
             (Permission::Net(hosts), Action::Net(host)) => hosts.iter().any(|h| host_matches(h, host)),
             // A folder the manifest named is the only folder the plugin sees. A path inside it
             // is allowed; anything else is not.
@@ -515,6 +523,7 @@ impl Permission {
         match self {
             Permission::BoardRead => "board:read".into(),
             Permission::BoardWrite => "board:write".into(),
+            Permission::AuthJudge => "auth:judge".into(),
             Permission::Net(hosts) => format!("net:{}", hosts.join(",")),
             Permission::Fs(path) => format!("fs:{path}"),
         }
