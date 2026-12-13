@@ -1,3 +1,11 @@
+## 1.5.0
+
+### New features
+
+- **The board speaks the MCP Events extension.** An agent that speaks MCP can ask what changed the standard way: `events/list` says what kinds of change there are, and `events/poll` says what changed since the reader's last look. The cursor is opaque, and a cursor the board no longer has is not an error — the answer says the reader missed something, and the reader reads the board again.
+- **Every change says who made it.** Not only comments: a task that was made, moved, changed or removed says who did it. "Who moved this task" has an answer.
+- **A plugin hears about changes the standard way too.** A plugin that says it wants to hear is told with a notification, in the same shape the extension gives any other reader. The way of its own — a tool named after each kind of change — is gone.
+
 ## 1.4.1
 
 ### Fixes

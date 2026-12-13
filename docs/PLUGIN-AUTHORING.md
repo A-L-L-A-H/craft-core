@@ -66,7 +66,7 @@ The manifest says what the plugin adds and what it wants. It lives beside the mo
 
 **Capabilities.** `tool` adds tools an agent can call. `column` adds a column to the board; the
 title it gives shows in place of the column's name. `field` brings a field of the plugin's own,
-which every task can hold. `hook` and `view` are described below.
+which every task can hold. `events` and `view` are described below.
 
 **Permissions.** What the plugin asks for, which the board shows before an install:
 
@@ -307,22 +307,106 @@ this can be seen.
 
 ## Hearing about changes
 
-A plugin with the `hook` capability hears what happens on the board. The board keeps a record of
-every change, and calls the plugin after each one it has not heard about yet.
+A plugin with the `events` capability hears what happens on the board. The board keeps a record of
+every change, and tells the plugin about each one it has not heard yet.
 
-A hook is a tool of the plugin, named after the kind of change: `on_task_created`, `on_task_moved`,
-`on_task_updated`, `on_task_deleted`, `on_comment_added`. The board calls the tool that matches the
-change, with the event as its argument:
+The board tells it with a notification, `craft-zero/events`, whose body is the same shape the MCP
+Events extension gives any other reader:
 
 ```json
-{ "event": { "kind": "task.moved", "task": "api#12", "project": "api",
-             "from": "todo", "to": "doing", "at": "2026-12-13T09:00:00Z" } }
+{ "eventId": "7", "name": "board.changed", "timestamp": "2026-12-14T09:00:00Z",
+  "data": { "kind": "task.moved", "task": "api#12", "project": "api",
+            "from": "todo", "to": "doing", "actor": "claude-code" },
+  "cursor": "7.9f3c" }
 ```
 
-The board calls the plugin **after** the change is saved, never inside the same transaction. A
+`data.kind` says what happened: `task.created`, `task.moved`, `task.updated`, `task.deleted` or
+`comment.added`. `data.actor` says who did it — a person, or the name of the agent that acted.
+
+A plugin that hears about changes answers the notification and does not answer it again: it has no
+id, so there is nothing to reply to. The plugin reads the board's input in the same loop it reads
+the board's questions in, and writes what it says where a person can see it:
+
+```rust
+if method == "craft-zero/events" {
+    let change = &request["params"];
+    let kind = change["data"]["kind"].as_str().unwrap_or_default();
+    let task = change["data"]["task"].as_str().unwrap_or_default();
+    eprintln!("plugin-hello: {task} {kind}");
+    return None;  // a notification has no answer
+}
+```
+
+The board tells the plugin **after** the change is saved, never inside the same transaction. A
 plugin that is slow, or that fails, holds up only itself: the board carries on, and the plugin hears
-the next change when it is ready. A plugin that offers no tool for a kind of change simply does not
-hear about it.
+the next change when it is ready.
+
+A plugin that was not running when something happened did not hear it. The board does not make up
+for that: it tells a plugin what happened from the moment the plugin started. A plugin that wants
+the whole history asks the board for it, the same way any other reader does — see below.
+
+## Asking the board what changed
+
+The board speaks the MCP Events extension, so anything that speaks MCP can ask it what
+changed. This is how an agent hears about the board, and how a plugin that wants the whole
+history gets it.
+
+The board says what kinds of change there are:
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "method": "events/list", "params": {} }
+```
+
+```json
+{ "events": [ { "name": "board.changed", "description": "Something changed on the board",
+                "delivery": ["poll"],
+                "inputSchema": { "type": "object", "properties": {
+                  "kind": { "type": "string" },
+                  "project": { "type": "string" } } },
+                "payloadSchema": { "type": "object", "required": ["kind", "task", "project"] } } ] }
+```
+
+And a reader asks what changed since its last look:
+
+```json
+{ "jsonrpc": "2.0", "id": 2, "method": "events/poll",
+  "params": { "name": "board.changed", "cursor": null } }
+```
+
+The answer is the changes, and a cursor to go on from:
+
+```json
+{ "events": [ { "eventId": "7", "name": "board.changed", "timestamp": "2026-12-14T09:00:00Z",
+                "data": { "kind": "task.moved", "task": "api#12", "project": "api",
+                          "from": "todo", "to": "doing", "actor": "claude-code" },
+                "cursor": "7.9f3c" } ],
+  "cursor": "7.9f3c", "truncated": false, "hasMore": false, "nextPollMs": 2000 }
+```
+
+Three things about the cursor:
+
+- It is **opaque**. The board made it and the reader sends it back without knowing what it
+  means. A reader that reads it, or writes one of its own, is guessing.
+- A reader that sends **no cursor** starts from now: nothing is replayed, and the answer
+  carries a fresh cursor to go on from.
+- A cursor that names something the board no longer has is **not an error**. The answer says
+  `truncated: true` — the reader missed something — and goes on from where the board can. The
+  reader reads the board again if that matters.
+
+`maxEvents` caps the batch. When there is more beyond it, the answer says `hasMore: true` and
+the reader asks again at once. `nextPollMs` is how long to wait when there is nothing more
+now.
+
+A reader can ask for one kind of change, or one project:
+
+```json
+{ "method": "events/poll",
+  "params": { "name": "board.changed", "cursor": "7.9f3c",
+              "arguments": { "kind": "task.moved", "project": "api" } } }
+```
+
+The board's own endpoint, `GET /api/events?since=<cursor>&wait=25`, answers in the same shape
+for a service that does not speak MCP.
 
 ## Showing a panel
 
