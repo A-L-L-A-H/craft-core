@@ -4,6 +4,7 @@ mod home;
 mod mcp;
 mod plugin;
 mod push;
+mod schema;
 mod service;
 mod share;
 #[cfg(unix)]
