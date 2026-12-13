@@ -7,4 +7,5 @@
 # The plugin template's own build.
 templates/plugin-hello/target
 templates/plugin-hang/target
+templates/plugin-auth/target
 templates/plugin-hello/dist

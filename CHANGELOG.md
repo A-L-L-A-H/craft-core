@@ -1,3 +1,15 @@
+## 1.4.0
+
+### New features
+
+- **A plugin can bring a field.** A plugin says it brings a field, the board makes the column, and every task can hold it. The board reads and writes it like any other, an agent sets it with a tool, and it can be looked for and turned off in Settings.
+- **The board's shape is kept in the board.** The tables and columns are read when the board runs, not known by the program. A board made before this still opens: its tables are already there, and only the record of them was missing.
+- **A plugin can say who someone is.** The board keeps no passwords and knows no way to tell who is asking. It asks a plugin that says it may judge, and what it says is what the board believes. With no such plugin the board is open, the board it has always been.
+
+### Fixes
+
+- **The change counter is kept by the host now**, in the same transaction as the change, so a table the board does not know about needs no trigger.
+
 ## 1.3.0
 
 ### New features

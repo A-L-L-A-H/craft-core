@@ -30,7 +30,7 @@ jobs:
         run: |
           rustup target add wasm32-wasip1
           cargo build --release --locked --target wasm32-wasip1 --manifest-path templates/plugin-hello/Cargo.toml
-          cargo build --release --locked --target wasm32-wasip1 --manifest-path templates/plugin-hang/Cargo.toml
+          cargo build --release --locked --target wasm32-wasip1 --manifest-path templates/plugin-auth/Cargo.toml
       # The tests that run a plugin need `wasmtime` to run it. They are skipped when it is
       # missing, so this is about covering them, not about the build.
       - name: Install wasmtime on Linux
