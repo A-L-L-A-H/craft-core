@@ -15,8 +15,8 @@ use crate::store::{self, Store};
 
 pub mod auth;
 pub mod board;
+pub mod events;
 pub mod file;
-pub mod hook;
 pub mod net;
 pub mod registry;
 pub mod runtime;
@@ -454,7 +454,11 @@ pub enum Capability {
     Field,
     /// A panel of its own on the board.
     View,
-    /// Called when something on the board changes.
+    /// Told when something on the board changes.
+    Events,
+    /// Told when something on the board changes. The name it had before the board spoke
+    /// the Events extension; it still works, so a plugin written for it keeps hearing.
+    #[serde(alias = "hook")]
     Hook,
 }
 

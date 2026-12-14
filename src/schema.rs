@@ -223,31 +223,61 @@ pub fn apply(conn: &rusqlite::Connection) -> store::Result<()> {
     Ok(())
 }
 
-/// The trigger that tells the board a task changed.
+/// The triggers that record what changed on the board.
 ///
-/// The trigger watches the columns the board knows, and it is made from the shape rather
-/// than written down: a column that is added later joins the watch when the board writes
-/// its shape down again. A column that holds data is not watched: a change in it is a
-/// change in the data, and the board's events are about the board's own columns.
-pub fn task_updated_trigger(conn: &rusqlite::Connection) -> store::Result<()> {
+/// They are made here, in one place, so a board cannot end up with two versions of the
+/// same trigger. The trigger that watches a task's columns is made from the shape, so a
+/// column that is added later joins the watch.
+///
+/// Every trigger copies who did the change into the event. A trigger cannot see who made a
+/// change, so the host writes it into the task first, in the same write as the change.
+pub fn events_triggers(conn: &rusqlite::Connection) -> store::Result<()> {
     let columns = core_names_of(conn, TASKS)?;
     // The board's own columns that mean something on their own. The others — the ids and
     // the times — change on their own, and would report a change that nobody made.
     let watched = ["title", "description", "tags", "url", "human", "project_id", "priority"];
     let watched: Vec<&str> = watched.iter().filter(|c| columns.iter().any(|n| n == *c)).copied().collect();
-    if watched.is_empty() {
-        return Ok(());
-    }
     let condition = watched.iter().map(|c| format!("old.{c} IS NOT new.{c}")).collect::<Vec<_>>().join(" OR ");
     let sql = format!(
-        "DROP TRIGGER IF EXISTS events_task_updated;
+        "DROP TRIGGER IF EXISTS events_task_created;
+         CREATE TRIGGER events_task_created AFTER INSERT ON tasks BEGIN
+             INSERT INTO events (kind, task_id, project_id, project, status_to, author)
+             VALUES ('task.created', new.id, new.project_id, (SELECT slug FROM projects WHERE id = new.project_id), new.status, new.last_actor);
+         END;
+         DROP TRIGGER IF EXISTS events_task_moved;
+         CREATE TRIGGER events_task_moved AFTER UPDATE OF status ON tasks WHEN old.status IS NOT new.status BEGIN
+             INSERT INTO events (kind, task_id, project_id, project, status_from, status_to, author)
+             VALUES ('task.moved', new.id, new.project_id, (SELECT slug FROM projects WHERE id = new.project_id),
+                     old.status, new.status, new.last_actor);
+         END;
+         DROP TRIGGER IF EXISTS events_task_updated;
          CREATE TRIGGER events_task_updated AFTER UPDATE ON tasks
          WHEN old.status IS new.status AND ({condition}) BEGIN
-             INSERT INTO events (kind, task_id, project_id, project, status_to)
-             VALUES ('task.updated', new.id, new.project_id, (SELECT slug FROM projects WHERE id = new.project_id), new.status);
+             INSERT INTO events (kind, task_id, project_id, project, status_to, author)
+             VALUES ('task.updated', new.id, new.project_id, (SELECT slug FROM projects WHERE id = new.project_id), new.status, new.last_actor);
+         END;
+         DROP TRIGGER IF EXISTS events_task_deleted;
+         CREATE TRIGGER events_task_deleted AFTER DELETE ON tasks
+         WHEN EXISTS (SELECT 1 FROM projects WHERE id = old.project_id) BEGIN
+             INSERT INTO events (kind, task_id, project_id, project, status_from, author)
+             VALUES ('task.deleted', old.id, old.project_id, (SELECT slug FROM projects WHERE id = old.project_id), old.status, old.last_actor);
+         END;
+         DROP TRIGGER IF EXISTS events_project_deleted;
+         CREATE TRIGGER events_project_deleted BEFORE DELETE ON projects BEGIN
+             INSERT INTO events (kind, task_id, project_id, project, status_from, author)
+             SELECT 'task.deleted', t.id, t.project_id, old.slug, t.status, t.last_actor
+             FROM tasks t WHERE t.project_id = old.id ORDER BY t.id;
+         END;
+         DROP TRIGGER IF EXISTS events_blocker_deleted;
+         CREATE TRIGGER events_blocker_deleted AFTER DELETE ON task_waits
+         WHEN NOT EXISTS (SELECT 1 FROM tasks WHERE id = old.waits_on_id) BEGIN
+             INSERT INTO events (kind, task_id, project_id, project, status_to, author)
+             SELECT 'task.updated', t.id, t.project_id, p.slug, t.status, t.last_actor
+             FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.id = old.task_id;
          END;"
     );
-    conn.execute_batch(&sql).map_err(|e| store::Error::Invalid(format!("cannot make the board's watch: {e}")))
+    conn.execute_batch(&sql)
+        .map_err(|e| store::Error::Invalid(format!("cannot make the board's record of changes: {e}")))
 }
 
 /// The shape the board has, as it is written down.

@@ -61,26 +61,6 @@ fn tools() -> Value {
             }
         },
         {
-            "name": "on_task_created",
-            "description": "Called when a task is created.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "event": { "type": "object", "description": "What happened." }
-                }
-            }
-        },
-        {
-            "name": "on_task_moved",
-            "description": "Called when a task moves to another column.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "event": { "type": "object", "description": "What happened." }
-                }
-            }
-        },
-        {
             "name": "view",
             "description": "The panel this plugin shows in the sidebar.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -94,17 +74,6 @@ fn call(tool: &str, arguments: &Value) -> String {
         "hello" => {
             let name = arguments["name"].as_str().unwrap_or("there");
             format!("Hello, {name}!")
-        }
-        // The board tells the plugin what changed. A hook answers in text, and the board
-        // shows it in the log.
-        "on_task_created" | "on_task_moved" => {
-            let event = &arguments["event"];
-            let task = event["task"].as_str().unwrap_or("a task");
-            let to = event["to"].as_str().unwrap_or("");
-            let said = format!("{task} moved to {to}");
-            // The board keeps what the plugin said, so it is written where a person can see it.
-            eprintln!("plugin-hello: {said}");
-            said
         }
         // The panel the sidebar shows. The board reads it as JSON.
         "view" => json!({
@@ -199,6 +168,16 @@ fn answer(
     output: &mut std::io::StdoutLock<'static>,
 ) -> Option<Value> {
     let method = request["method"].as_str()?;
+    // The board tells the plugin what changed, when the plugin asked to hear about it. A
+    // notification has no id, and the board wants no answer for it.
+    if method == "craft-zero/events" {
+        let change = &request["params"];
+        let kind = change["data"]["kind"].as_str().unwrap_or_default();
+        let task = change["data"]["task"].as_str().unwrap_or_default();
+        // The board keeps what the plugin said, so it is written where a person can see it.
+        eprintln!("plugin-hello: {task} {kind}");
+        return None;
+    }
     let id = request.get("id").cloned();
     // A notification has no id, and the board wants no answer for it.
     let id = id?;

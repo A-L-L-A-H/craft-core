@@ -99,7 +99,11 @@ Untuk menulis plugin, lihat [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md)
 
 ## Bereaksi terhadap perubahan
 
-`GET /api/events` melaporkan perubahan papan saat terjadi. Ia menjawab `{"events": [], "last": "41.9f3c…"}`; simpan `last` sebagai kursor, dan `?since=<last>&wait=25` menjawab begitu ada yang berubah, atau setelah 25 detik. Setiap peristiwa punya `id`, `at`, `kind` (`task.created`, `task.moved`, `task.updated`, `task.deleted`, `comment.added`), `task` seperti `api#12`, `project`, dan bila berlaku `from`, `to`, dan `author`. Balasan dengan `"reset": true` berarti kursor hilang; baca papan lagi dan lanjutkan dari `last`.
+Board berbicara ekstensi MCP Events, jadi agen bisa menanyakan apa yang berubah dengan cara standar: `events/list` memberi tahu jenis perubahan apa yang ada, dan `events/poll` memberi tahu apa yang berubah sejak pemeriksaan terakhir. Kursor bersifat opaque — board yang membuatnya dan pembaca yang mengirimkannya kembali — dan kursor yang sudah tidak ada di board bukan error: jawabannya bilang `"truncated": true`, dan pembaca membaca papan lagi.
+
+Setiap perubahan membawa apa yang terjadi: `kind` (`task.created`, `task.moved`, `task.updated`, `task.deleted`, `comment.added`), `task` seperti `api#12`, `project`, dan bila berlaku `from`, `to`, serta `actor` — siapa yang melakukannya.
+
+`GET /api/events` melaporkan perubahan yang sama untuk layanan yang tidak berbicara MCP. Ia menjawab `{"events": [], "last": "41.9f3c…"}`; simpan `last` sebagai kursor, dan `?since=<last>&wait=25` menjawab begitu ada yang berubah, atau setelah 25 detik. Balasan dengan `"reset": true` berarti kursor hilang; baca papan lagi dan lanjutkan dari `last`.
 
 ## Perintah
 

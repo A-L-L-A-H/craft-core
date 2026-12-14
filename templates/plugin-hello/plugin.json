@@ -5,7 +5,7 @@
   "description": "A plugin that says hello, to start from.",
   "author": { "name": "CraftZero" },
   "craft_zero": {
-    "capabilities": ["tool", "hook", "view"],
+    "capabilities": ["tool", "events", "view"],
     "permissions": [],
     "transport": "wasm",
     "entry": "hello.wasm"

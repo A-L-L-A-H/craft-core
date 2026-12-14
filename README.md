@@ -110,7 +110,20 @@ To write one, see [docs/PLUGIN-AUTHORING.md](docs/PLUGIN-AUTHORING.md) and the t
 
 ## React to changes
 
-`GET /api/events` reports board changes as they happen. It answers `{"events": [], "last": "41.9f3c…"}`; keep `last` as a cursor, and `?since=<last>&wait=25` answers as soon as something changes, or after 25 seconds. Each event has `id`, `at`, `kind` (`task.created`, `task.moved`, `task.updated`, `task.deleted`, `comment.added`), `task` like `api#12`, `project`, and where it applies `from`, `to` and `author`. A reply with `"reset": true` means the cursor is gone; read the board again and go on from `last`.
+The board speaks the MCP Events extension, so an agent can ask it what changed the standard
+way: `events/list` says what kinds of change there are, and `events/poll` says what changed
+since the reader's last look. The cursor is opaque — the board makes it and the reader sends
+it back — and a cursor the board no longer has is not an error: the answer says
+`"truncated": true` and the reader reads the board again.
+
+Each change carries what happened: `kind` (`task.created`, `task.moved`, `task.updated`,
+`task.deleted`, `comment.added`), `task` like `api#12`, `project`, and where it applies
+`from`, `to`, and `actor` — who did it.
+
+`GET /api/events` reports the same changes for a service that does not speak MCP. It
+answers `{"events": [], "last": "41.9f3c…"}`; keep `last` as a cursor, and
+`?since=<last>&wait=25` answers as soon as something changes, or after 25 seconds. A reply
+with `"reset": true` means the cursor is gone; read the board again and go on from `last`.
 
 ## Commands
 

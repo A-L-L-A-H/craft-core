@@ -82,7 +82,7 @@ pub async fn serve(home: Home, open: bool) -> Result<()> {
     // sees their tools.
     let running = Arc::new(crate::plugin::start_all(&home).await);
     // A plugin that wants to hear about changes hears them here, after they are saved.
-    tokio::spawn(crate::plugin::hook::watch(running.as_ref().clone(), home.clone(), shutdown.clone()));
+    tokio::spawn(crate::plugin::events::watch(running.as_ref().clone(), home.clone(), shutdown.clone()));
     let app = router(home.clone(), guard.clone(), shutdown.clone(), push, running);
     let serve = |listener, stop: CancellationToken| {
         let app = app.clone().into_make_service_with_connect_info::<SocketAddr>();
@@ -196,7 +196,8 @@ fn router(
             .nest_service("/mcp", crate::mcp::http_service(home.clone(), shutdown.clone(), running.as_ref().clone()))
             // An agent is asked about too, when there is a plugin that judges.
             .route_layer(middleware::from_fn_with_state(running.clone(), identify))
-            .route_layer(middleware::from_fn_with_state(guard.clone(), forward));
+            .route_layer(middleware::from_fn_with_state(guard.clone(), forward))
+            .layer(Extension(running.clone()));
     }
     let board = Router::new()
         .route("/images/{file}", get(image_file))
@@ -865,10 +866,13 @@ struct NewTask {
     fields: std::collections::HashMap<String, serde_json::Value>,
 }
 
-async fn create_task(State(home): Shared, Json(t): Json<NewTask>) -> Response {
+async fn create_task(State(home): Shared, Asking(identity): Asking, Json(t): Json<NewTask>) -> Response {
+    // Who did it: whoever the board believes is asking.
+    let actor = identity.map(|i| i.name);
     with_store(home, move |_, s| {
         let project = s.find_project(&t.project)?;
-        let patch = TaskPatch { description: t.description, status: t.status, fields: t.fields, ..Default::default() };
+        let patch =
+            TaskPatch { description: t.description, status: t.status, fields: t.fields, actor, ..Default::default() };
         s.create_task_in(project.id, &t.title, patch)
     })
     .await
@@ -1077,7 +1081,14 @@ struct Patch {
     fields: std::collections::HashMap<String, serde_json::Value>,
 }
 
-async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Patch>) -> Response {
+async fn update_task(
+    State(home): Shared,
+    Path(id): Path<i64>,
+    Asking(identity): Asking,
+    Json(p): Json<Patch>,
+) -> Response {
+    // Who did it: whoever the board believes is asking.
+    let actor = identity.map(|i| i.name);
     with_store(home, move |_, s| {
         let project_id = p.project.map(|slug| s.find_project(&slug)).transpose()?.map(|p| p.id);
         s.update_task(
@@ -1095,6 +1106,7 @@ async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Pat
                 escalated: None,
                 taken_by: None,
                 fields: p.fields,
+                actor,
             },
         )
     })
@@ -1815,6 +1827,30 @@ mod tests {
             assert!(reply["plugins"].as_array().unwrap().is_empty());
             let (code, _) = send_to(&home, "DELETE /api/plugins/hello", "", CancellationToken::new()).await;
             assert_eq!(code, "400");
+        });
+    }
+
+    /// The board's own endpoint and the extension's answer say the same thing.
+    ///
+    /// A service that reads `/api/events` and an agent that speaks the extension must not
+    /// see two different boards.
+    #[test]
+    fn the_boards_own_endpoint_says_what_the_extension_says() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let tmp = tempfile::tempdir().unwrap();
+            let home = test_home(&tmp);
+            let s = home.store().unwrap();
+            let p = s.create_project("api", "", None).unwrap();
+            s.create_task(p.id, "a task", "").unwrap();
+
+            let (code, page) = get_from(&home, "/api/events?since=0").await;
+            assert_eq!(code, "200");
+            let event = &page["events"][0];
+            // The shape the extension uses is there too.
+            assert_eq!(event["data"]["kind"], "task.created");
+            assert_eq!(event["data"]["task"], "api#1");
+            assert_eq!(event["data"]["project"], "api");
         });
     }
 

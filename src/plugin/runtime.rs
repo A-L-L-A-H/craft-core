@@ -108,8 +108,14 @@ impl Running {
     }
 
     /// True when the plugin wants to hear about what changes on the board.
-    pub fn hooks(&self) -> bool {
-        self.capabilities.contains(&super::Capability::Hook)
+    pub fn listens(&self) -> bool {
+        self.capabilities.contains(&super::Capability::Events) || self.capabilities.contains(&super::Capability::Hook)
+    }
+
+    /// Tells the plugin something, without waiting for an answer.
+    pub async fn notify(&self, notification: rmcp::model::ClientNotification) -> anyhow::Result<()> {
+        let peer = self.peer().ok_or_else(|| anyhow::anyhow!("{} is not running", self.name))?;
+        peer.send_notification(notification).await.map_err(|e| anyhow::anyhow!("{e}"))
     }
 
     /// True when the plugin brings a panel of its own.

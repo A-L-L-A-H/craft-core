@@ -193,6 +193,9 @@ const MIGRATIONS: &[&str] = &[
      DROP TRIGGER IF EXISTS images_delete;
      DROP TRIGGER IF EXISTS task_waits_insert;
      DROP TRIGGER IF EXISTS task_waits_delete;",
+    // Who changed a task last. A trigger cannot see who made a change, so the host writes it
+    // in the same write as the change, and the trigger copies it into the event.
+    "ALTER TABLE tasks ADD COLUMN last_actor TEXT;",
 ];
 
 const PROJECT_COLORS: &[&str] = &["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
@@ -326,6 +329,26 @@ fn cursor(id: i64, nonce: i64) -> String {
     if id == 0 { "0".into() } else { format!("{id}.{:x}", nonce as u64) }
 }
 
+/// Where a cursor points.
+enum CursorPosition {
+    /// It names an event of this board: the reader continues after it.
+    At(i64),
+    /// It names nothing this board has: the reader missed what came after it.
+    Gone,
+}
+
+/// The events after a cursor, for the MCP Events extension.
+pub struct PollPage {
+    /// The events, each with the cursor that follows it.
+    pub events: Vec<(Event, String)>,
+    /// Where to go on from.
+    pub cursor: String,
+    /// True when the reader missed events: its cursor named something the board no longer has.
+    pub truncated: bool,
+    /// True when there are more events beyond this batch.
+    pub has_more: bool,
+}
+
 /// One change on the board, as `/api/events` reports it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Event {
@@ -345,6 +368,12 @@ pub struct Event {
     /// Who wrote the comment, for `comment.added`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+    /// What changed, in the shape the MCP Events extension uses.
+    ///
+    /// The same shape a reader gets from `events/poll`, so a service that reads the board's
+    /// own endpoint and an agent that speaks the extension see the same thing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<crate::events::Data>,
 }
 
 /// A task another one waits on or blocks.
@@ -396,6 +425,11 @@ pub struct TaskPatch {
     /// own columns keep their own fields above: a plugin's column never takes the place of
     /// one of them.
     pub fields: HashMap<String, serde_json::Value>,
+    /// Who is making the change: a person, or the name of the agent that acts.
+    ///
+    /// The board's events record it, so "who moved this task" has an answer. It is not
+    /// what the caller sends: the host fills it in, from the identity the board believes.
+    pub actor: Option<String>,
 }
 
 /// The most a comment saved with a task edit (`update_task`'s `comment`) can hold: 16 KiB of
@@ -659,7 +693,7 @@ impl Store {
             crate::schema::load_in(c)?;
             // The watch on the board's own columns is made from the shape, so a column that
             // is added later joins it.
-            crate::schema::task_updated_trigger(c)?;
+            crate::schema::events_triggers(c)?;
             c.execute(
                 "INSERT INTO meta (key, value) VALUES ('schema_version', ?1), ('compatible', ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -727,6 +761,7 @@ impl Store {
                 from: r.get(5)?,
                 to: r.get(6)?,
                 author: r.get(7)?,
+                data: None,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -841,6 +876,101 @@ impl Store {
 
     /// The events after `since`, a cursor from an earlier page; without one, an empty page
     /// that says where to start. Read in one transaction, so the page and its cursor agree.
+    /// The events after a cursor, for the MCP Events extension.
+    ///
+    /// The extension's cursor is opaque and the reader passes it back without knowing what
+    /// it means, so the board reads it and says where to go on from. A cursor that names
+    /// nothing the board has any more is not an error: the board says the reader missed
+    /// something (`truncated`) and starts from the oldest event it still has.
+    pub fn events_for_poll(&self, since: Option<&str>, limit: usize) -> Result<PollPage> {
+        let _read = self.conn.unchecked_transaction()?;
+        let newest: (i64, i64) = self.conn.query_row(
+            "SELECT coalesce(max(id), 0), coalesce((SELECT nonce FROM events ORDER BY id DESC LIMIT 1), 0) FROM events",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let newest = cursor(newest.0, newest.1);
+        let Some(since) = since else {
+            // No cursor: start from now, so nothing is replayed.
+            return Ok(PollPage { events: Vec::new(), cursor: newest, truncated: false, has_more: false });
+        };
+        let (after, truncated) = match self.cursor_position(since)? {
+            CursorPosition::At(id) => (id, false),
+            // The cursor names nothing this board has: the reader missed what came after it,
+            // so the board starts from the oldest event it still has.
+            CursorPosition::Gone => {
+                let oldest: i64 = self.conn.query_row("SELECT coalesce(min(id), 1) FROM events", [], |r| r.get(0))?;
+                (oldest.saturating_sub(1), true)
+            }
+        };
+        let events = self.events_with_cursor(after, limit + 1)?;
+        let has_more = events.len() > limit;
+        let events: Vec<(Event, String)> = events.into_iter().take(limit).collect();
+        // The cursor is the last event's, so a reader that comes back picks up after it.
+        let cursor = match events.last() {
+            Some((_, cursor)) => cursor.clone(),
+            None => newest,
+        };
+        Ok(PollPage { events, cursor, truncated, has_more })
+    }
+
+    /// The events after an id, each with the cursor that follows it.
+    pub fn events_with_cursor(&self, since: i64, limit: usize) -> Result<Vec<(Event, String)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, at, kind, task_id, project, status_from, status_to, author, nonce FROM events
+             WHERE id > ?1 ORDER BY id LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since, limit as i64], |r| {
+            let project: String = r.get(4)?;
+            let nonce: i64 = r.get(8)?;
+            let id: i64 = r.get(0)?;
+            Ok((
+                Event {
+                    id,
+                    at: r.get(1)?,
+                    kind: r.get(2)?,
+                    task: format!("{project}#{}", r.get::<_, i64>(3)?),
+                    project,
+                    from: r.get(5)?,
+                    to: r.get(6)?,
+                    author: r.get(7)?,
+                    data: None,
+                },
+                cursor(id, nonce),
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The id of the event a cursor names, if it names one of this board's.
+    pub fn cursor_id(&self, since: &str) -> Option<i64> {
+        match self.cursor_position(since) {
+            Ok(CursorPosition::At(id)) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Where a cursor points, if it points at something this board has.
+    fn cursor_position(&self, since: &str) -> Result<CursorPosition> {
+        if since == "0" {
+            return Ok(CursorPosition::At(0));
+        }
+        let Some((id, nonce)) = since
+            .split_once('.')
+            .and_then(|(id, nonce)| Some((id.parse::<i64>().ok()?, u64::from_str_radix(nonce, 16).ok()? as i64)))
+        else {
+            return Err(Error::Invalid(format!("{since:?} is not a cursor from this board")));
+        };
+        let found: Option<i64> =
+            self.conn.query_row("SELECT nonce FROM events WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        match found {
+            // The cursor names an event of another board, or of another copy of this one.
+            Some(other) if other != nonce => Ok(CursorPosition::Gone),
+            Some(_) => Ok(CursorPosition::At(id)),
+            None => Ok(CursorPosition::Gone),
+        }
+    }
+
     pub fn events_after(&self, since: Option<&str>, project_id: Option<i64>, limit: usize) -> Result<EventPage> {
         let _read = self.conn.unchecked_transaction()?;
         let newest: (i64, i64) = self.conn.query_row(
@@ -874,7 +1004,12 @@ impl Store {
             }
             id
         };
-        let events = self.events_since(after, project_id, limit)?;
+        let mut events = self.events_since(after, project_id, limit)?;
+        // Each change carries what changed, in the shape the Events extension uses, so a
+        // service reading this endpoint and an agent speaking the extension see the same.
+        for event in &mut events {
+            event.data = Some(crate::events::data(event));
+        }
         let last = match events.last() {
             Some(e) => {
                 let nonce: i64 = self.conn.query_row("SELECT nonce FROM events WHERE id = ?1", [e.id], |r| r.get(0))?;
@@ -1416,9 +1551,19 @@ impl Store {
         let id = self.write_changed(|c| {
             let position = Self::end_of_column(c, status, 0)?;
             c.execute(
-                "INSERT INTO tasks (project_id, title, description, status, position, tags, human, priority) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![project_id, title, description, status, position, tags, patch.human.unwrap_or(false), priority],
+                "INSERT INTO tasks (project_id, title, description, status, position, tags, human, priority, last_actor) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    project_id,
+                    title,
+                    description,
+                    status,
+                    position,
+                    tags,
+                    patch.human.unwrap_or(false),
+                    priority,
+                    patch.actor.as_deref().map(str::trim).filter(|a| !a.is_empty())
+                ],
             )?;
             let id = c.last_insert_rowid();
             // The columns that hold data are written on their own, so the statement above
@@ -1558,7 +1703,10 @@ impl Store {
                    description = coalesce(?5, description), url = coalesce(?7, url),
                    status = coalesce(?8, status), position = coalesce(?9, position),
                    escalated = coalesce(?10, escalated), priority = iif(?11, ?12, priority),
-                   taken_by = coalesce(?13, taken_by), updated_at = {NOW}
+                   taken_by = coalesce(?13, taken_by), updated_at = {NOW},
+                   -- Who did it, so the event the trigger writes says who. Written here, in
+                   -- the same statement as the change, so the trigger sees it.
+                   last_actor = coalesce(?14, last_actor)
                  WHERE id = ?6 AND (coalesce(?1, title), coalesce(?2, project_id), coalesce(?3, human),
                    coalesce(?4, tags), coalesce(?5, description), coalesce(?7, url), coalesce(?8, status),
                    coalesce(?10, escalated), iif(?11, ?12, priority), coalesce(?13, taken_by))
@@ -1578,7 +1726,8 @@ impl Store {
                 escalated,
                 edit.priority.is_some(),
                 edit.priority.flatten(),
-                taken_by
+                taken_by,
+                patch.actor.as_deref().map(str::trim).filter(|a| !a.is_empty())
             ],
         )?;
         // The columns that hold data are written on their own, so the statement above does
@@ -1642,19 +1791,29 @@ impl Store {
     }
 
     pub fn move_task(&self, id: i64, status: &str, before: Option<i64>) -> Result<Task> {
+        self.move_task_by(id, status, before, None)
+    }
+
+    /// Moves a task, and says who moved it, so the board's record of changes says who.
+    pub fn move_task_by(&self, id: i64, status: &str, before: Option<i64>, actor: Option<&str>) -> Result<Task> {
         self.check_status(status)?;
-        self.write_changed(|c| self.place(c, id, status, before))?;
+        self.write_changed(|c| self.place(c, id, status, before, actor))?;
         self.get_task(id)
     }
 
     /// In one write, so nobody sees the group half moved. They keep the order of `ids`.
     pub fn move_tasks(&self, ids: &[i64], status: &str, before: Option<i64>) -> Result<()> {
-        self.check_status(status)?;
-        let before = before.filter(|b| !ids.contains(b));
-        self.write_changed(|c| ids.iter().try_for_each(|&id| self.place(c, id, status, before)))
+        self.move_tasks_by(ids, status, before, None)
     }
 
-    fn place(&self, c: &Connection, id: i64, status: &str, before: Option<i64>) -> Result<()> {
+    /// Moves several tasks, and says who moved them.
+    pub fn move_tasks_by(&self, ids: &[i64], status: &str, before: Option<i64>, actor: Option<&str>) -> Result<()> {
+        self.check_status(status)?;
+        let before = before.filter(|b| !ids.contains(b));
+        self.write_changed(|c| ids.iter().try_for_each(|&id| self.place(c, id, status, before, actor)))
+    }
+
+    fn place(&self, c: &Connection, id: i64, status: &str, before: Option<i64>, actor: Option<&str>) -> Result<()> {
         let current = self.get_task(id)?;
         let before = before.filter(|b| *b != id);
         let anchor: Option<(i64, f64)> = match before {
@@ -1690,9 +1849,11 @@ impl Store {
         // Another column makes the task newer and ends its escalation; a new place in the same one doesn't.
         let touched =
             if current.status != status { format!(", escalated = 0, updated_at = {NOW}") } else { String::new() };
+        // Who moved it, so the event the trigger writes says who.
+        let actor = actor.map(str::trim).filter(|a| !a.is_empty());
         c.execute(
-            &format!("UPDATE tasks SET status = ?1, position = ?2{touched} WHERE id = ?3"),
-            params![status, position, id],
+            &format!("UPDATE tasks SET status = ?1, position = ?2{touched}, last_actor = coalesce(?4, last_actor) WHERE id = ?3"),
+            params![status, position, id, actor],
         )?;
         Ok(())
     }
@@ -1761,7 +1922,9 @@ impl Store {
                 let position = Self::end_of_column(c, to, id)?;
                 c.execute(
                     &format!(
-                        "UPDATE tasks SET status = ?1, position = ?2, escalated = 0, taken_by = ?4, updated_at = {NOW}
+                        "UPDATE tasks SET status = ?1, position = ?2, escalated = 0, taken_by = ?4, updated_at = {NOW},
+                         -- Who took it, so the board's record of changes says who.
+                         last_actor = coalesce(?4, last_actor)
                          WHERE id = ?3"
                     ),
                     params![to, position, id, taken_by],
@@ -4021,5 +4184,94 @@ mod field_tests {
         assert!(s.data_fields().unwrap().is_empty());
         let (_tmp, s) = store_with_field();
         assert_eq!(s.data_fields().unwrap(), ["crm_customer_id".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod actor_tests {
+    use super::*;
+
+    /// A board with a store, for the tests that need one.
+    fn store() -> (tempfile::TempDir, Store) {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = crate::home::Home::open(tmp.path().join("home").to_path_buf()).unwrap();
+        home.store().unwrap().migrate().unwrap();
+        let store = home.store().unwrap();
+        (tmp, store)
+    }
+
+    /// Who made a change is in the event, not only in the comment.
+    #[test]
+    fn a_change_says_who_made_it() {
+        let (_tmp, s) = store();
+        let p = s.create_project("api", "", None).unwrap();
+        let task =
+            s.create_task_in(p.id, "A task", TaskPatch { actor: Some("Budi".into()), ..Default::default() }).unwrap();
+        let events = s.events_since(0, None, 10).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "task.created");
+        assert_eq!(events[0].author.as_deref(), Some("Budi"));
+
+        // A move says who moved it.
+        s.move_task_by(task.id, "doing", None, Some("Ana")).unwrap();
+        let events = s.events_since(0, None, 10).unwrap();
+        let moved = events.iter().find(|e| e.kind == "task.moved").unwrap();
+        assert_eq!(moved.author.as_deref(), Some("Ana"));
+    }
+
+    /// An edit says who edited it.
+    #[test]
+    fn an_edit_says_who_edited_it() {
+        let (_tmp, s) = store();
+        let p = s.create_project("api", "", None).unwrap();
+        let task = s.create_task(p.id, "A task", "").unwrap();
+        s.update_task(
+            task.id,
+            TaskPatch { title: Some("Another title".into()), actor: Some("Budi".into()), ..Default::default() },
+        )
+        .unwrap();
+        let events = s.events_since(0, None, 10).unwrap();
+        let edited = events.iter().find(|e| e.kind == "task.updated").unwrap();
+        assert_eq!(edited.author.as_deref(), Some("Budi"));
+    }
+
+    /// A removal says who removed it.
+    #[test]
+    fn a_removal_says_who_removed_it() {
+        let (_tmp, s) = store();
+        let p = s.create_project("api", "", None).unwrap();
+        let task =
+            s.create_task_in(p.id, "A task", TaskPatch { actor: Some("Budi".into()), ..Default::default() }).unwrap();
+        s.delete_task(task.id).unwrap();
+        let events = s.events_since(0, None, 10).unwrap();
+        let removed = events.iter().find(|e| e.kind == "task.deleted").unwrap();
+        assert_eq!(removed.author.as_deref(), Some("Budi"));
+    }
+
+    /// A change with nobody behind it says nothing, rather than saying something wrong.
+    #[test]
+    fn a_change_with_nobody_behind_it_says_nothing() {
+        let (_tmp, s) = store();
+        let p = s.create_project("api", "", None).unwrap();
+        s.create_task(p.id, "A task", "").unwrap();
+        let events = s.events_since(0, None, 10).unwrap();
+        assert_eq!(events[0].author, None);
+    }
+
+    /// The last one to change a task is the one the board remembers.
+    #[test]
+    fn the_task_remembers_who_changed_it_last() {
+        let (_tmp, s) = store();
+        let p = s.create_project("api", "", None).unwrap();
+        let task =
+            s.create_task_in(p.id, "A task", TaskPatch { actor: Some("Budi".into()), ..Default::default() }).unwrap();
+        s.update_task(
+            task.id,
+            TaskPatch { title: Some("Another".into()), actor: Some("Ana".into()), ..Default::default() },
+        )
+        .unwrap();
+        let last: String =
+            s.conn().query_row("SELECT last_actor FROM tasks WHERE id = ?1", [task.id], |r| r.get(0)).unwrap();
+        assert_eq!(last, "Ana");
     }
 }
