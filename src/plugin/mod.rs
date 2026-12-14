@@ -456,6 +456,10 @@ pub enum Capability {
     View,
     /// Told when something on the board changes.
     Events,
+    /// Told when something on the board changes. The name it had before the board spoke
+    /// the Events extension; it still works, so a plugin written for it keeps hearing.
+    #[serde(alias = "hook")]
+    Hook,
 }
 
 /// What a plugin may do. The board asks for these before an install, and the host enforces them.

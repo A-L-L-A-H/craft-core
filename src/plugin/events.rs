@@ -174,3 +174,24 @@ mod live_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod old_tests {
+    use super::*;
+    use crate::plugin::Capability;
+
+    /// A plugin written before the board spoke the extension still hears about changes.
+    ///
+    /// The name it used is still good, so a plugin written for it keeps working.
+    #[test]
+    fn the_name_a_plugin_wrote_before_still_works() {
+        let manifest = crate::plugin::PluginManifest::parse(
+            r#"{"manifest_version":"0.3","name":"old","version":"1.0.0",
+               "craft_zero":{"capabilities":["hook"],"transport":"wasm","entry":"p.wasm"}}"#,
+        )
+        .unwrap();
+        assert!(manifest.craft_zero.capabilities.contains(&Capability::Hook));
+        let running = Running::described("old", Vec::new(), manifest.craft_zero.capabilities.clone());
+        assert!(running.listens(), "a plugin written for the old name still hears");
+    }
+}

@@ -109,7 +109,7 @@ impl Running {
 
     /// True when the plugin wants to hear about what changes on the board.
     pub fn listens(&self) -> bool {
-        self.capabilities.contains(&super::Capability::Events)
+        self.capabilities.contains(&super::Capability::Events) || self.capabilities.contains(&super::Capability::Hook)
     }
 
     /// Tells the plugin something, without waiting for an answer.
