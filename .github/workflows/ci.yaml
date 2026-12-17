@@ -54,8 +54,8 @@ jobs:
             -W rust-2018-idioms
 
   test:
-    name: Run Tests
-    runs-on: ubuntu-latest
+    name: test (ubuntu-26.04)
+    runs-on: ubuntu-26.04
 
     permissions:
       contents: read
