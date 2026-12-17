@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+/*
+ * The Index Card
+ *
+ * A cool paper ground, hairline rules instead of shadows, and a single pine
+ * accent. Status colours appear only on status chips.
+ */
+@theme {
+  --color-desk: #eceef1;
+  --color-paper: #ffffff;
+  --color-ink: #14161a;
+  --color-graphite: #3a3f47;
+  --color-pencil: #6e747d;
+  --color-rule: #dce0e5;
+
+  --color-pine: #1f6f5c;
+  --color-pine-strong: #195847;
+
+  --color-moss: #4a7c3f;
+  --color-amber: #9a6b16;
+  --color-oxide: #a63a2a;
+
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Source Serif 4", ui-serif, Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-desk);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv05" 1;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Focus is always visible, never removed. */
+  :focus-visible {
+    outline: 2px solid var(--color-pine);
+    outline-offset: 2px;
+  }
+
+  /* The scrollbar should not shout. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-rule);
+    border-radius: 9999px;
+    border: 3px solid var(--color-desk);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-pencil);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

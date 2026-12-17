@@ -1,0 +1,174 @@
+//! Resolving the references in a page of records.
+//!
+//! A record carries the id of the row it points at — `project_id`, `tracker_id`
+//! — which is a number the reader has to look up. This module turns those ids
+//! into the names of the rows they point at, so the interface can show
+//! "Getting started" instead of "3".
+//!
+//! The lookups are done one per target collection per page rather than one per
+//! row, so a page of fifty records costs a handful of queries rather than
+//! fifty.
+
+use craft_zero_core::query::{build_select, select_rows, ListParams};
+use craft_zero_core::Scope;
+use loco_rs::prelude::*;
+use serde_json::{Map, Value};
+
+/// The name shown for a row that could not be found.
+const MISSING: &str = "—";
+
+/// Add the referenced rows to the records.
+///
+/// The `references` are the fields of the collection that point at another
+/// one, and the `target` is the collection they point at. The target rows are
+/// looked up once and every record that refers to them is filled in.
+pub async fn resolve(
+    ctx: &AppContext,
+    target: &str,
+    records: &mut [Value],
+    references: &[String],
+    scope: &Scope,
+) -> Result<()> {
+    if records.is_empty() || references.is_empty() {
+        return Ok(());
+    }
+
+    let registry = crate::registry::get(ctx)?;
+    let Ok(collection) = registry.require(target) else {
+        return Ok(());
+    };
+
+    // The ids worth looking up: every value of every reference field.
+    let mut wanted: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    for record in records.iter() {
+        for reference in references {
+            if let Some(id) = record.get(reference).and_then(Value::as_i64) {
+                wanted.insert(id);
+            }
+        }
+    }
+
+    if wanted.is_empty() {
+        return Ok(());
+    }
+
+    let names = lookup(ctx, collection, &wanted, scope).await?;
+    if names.is_empty() {
+        return Ok(());
+    }
+
+    for record in records.iter_mut() {
+        let Some(map) = record.as_object_mut() else {
+            continue;
+        };
+        for reference in references {
+            let Some(id) = map.get(reference).and_then(Value::as_i64) else {
+                continue;
+            };
+            let label = names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| MISSING.to_owned());
+            // The resolved name travels beside the id, under the field name
+            // with a suffix, so the interface can show both.
+            map.insert(format!("{reference}_label"), Value::from(label));
+        }
+    }
+
+    Ok(())
+}
+
+/// Look up the names of the wanted ids in one query.
+async fn lookup(
+    ctx: &AppContext,
+    collection: &craft_zero_core::Collection,
+    wanted: &std::collections::HashSet<i64>,
+    scope: &Scope,
+) -> Result<std::collections::HashMap<i64, String>> {
+    let params = ListParams::default().normalised();
+    let Ok(stmt) = build_select(collection, scope, &params) else {
+        return Ok(std::collections::HashMap::new());
+    };
+    let Ok(rows) = select_rows(&ctx.db, &stmt, collection).await else {
+        return Ok(std::collections::HashMap::new());
+    };
+
+    let mut names = std::collections::HashMap::new();
+    for row in rows {
+        let Some(id) = row.get("id").and_then(Value::as_i64) else {
+            continue;
+        };
+        if !wanted.contains(&id) {
+            continue;
+        }
+        names.insert(id, label_of(&row));
+    }
+
+    Ok(names)
+}
+
+/// The text to show for a row.
+///
+/// The name is preferred; a row without one falls back to its title, and then
+/// to its slug.
+fn label_of(row: &Value) -> String {
+    let Some(map) = row.as_object() else {
+        return MISSING.to_owned();
+    };
+
+    for key in ["name", "title", "slug"] {
+        if let Some(text) = map.get(key).and_then(Value::as_str) {
+            if !text.is_empty() {
+                return text.to_owned();
+            }
+        }
+    }
+
+    MISSING.to_owned()
+}
+
+/// The references of a collection, and where they point.
+///
+/// A field is a reference when it is declared as one, or when it is named
+/// after another collection. The declared kind comes first: it is the
+/// authoritative answer.
+pub fn references_of(
+    registry: &craft_zero_core::Registry,
+    collection: &craft_zero_core::Collection,
+) -> Vec<(String, String)> {
+    let mut references = Vec::new();
+
+    for field in &collection.fields {
+        let Some(target) = field.reference() else {
+            continue;
+        };
+        if registry.contains(target) {
+            references.push((field.name.clone(), target.to_owned()));
+        }
+    }
+
+    references
+}
+
+/// The rows of a page with their references resolved.
+pub async fn resolve_all(
+    ctx: &AppContext,
+    collection: &craft_zero_core::Collection,
+    records: &mut [Value],
+    scope: &Scope,
+) -> Result<()> {
+    let registry = crate::registry::get(ctx)?;
+
+    for (reference, target) in references_of(&registry, collection) {
+        let fields = vec![reference];
+        resolve(ctx, &target, records, &fields, scope).await?;
+    }
+
+    Ok(())
+}
+
+/// The empty map a record without references carries.
+#[must_use]
+pub fn empty_labels() -> Map<String, Value> {
+    Map::new()
+}

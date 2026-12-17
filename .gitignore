@@ -1,11 +1,38 @@
+# Rust
 /target
+**/*.rs.bk
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+/apps/desktop/src-tauri/target
+/apps/desktop/src-tauri/binaries
 
-# macOS metadata (AppleDouble files appear on exFAT drives)
-._*
+# Node / Bun
+node_modules
+dist
+dist-ssr
+.vite
+*.local
+
+# Tauri
+/apps/desktop/src-tauri/gen/schemas
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Editors / OS
 .DS_Store
+.idea
+.vscode/*
+!.vscode/extensions.json
 
-# The plugin template's own build.
-templates/plugin-hello/target
-templates/plugin-hang/target
-templates/plugin-auth/target
-templates/plugin-hello/dist
+# Logs
+*.log
+npm-debug.log*
+bun-error.log*
+
+# Scratch files from a test run
+*.tmp.json
+desk.json

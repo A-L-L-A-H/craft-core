@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "craft-zero-desktop"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+description = "The Craft Zero desktop shell."
+
+[lib]
+name = "craft_zero_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-shell = "2"
+# The webview talks to the sidecar over HTTP and keeps its session token in a
+# local store, so both plugins are needed by the web bundle.
+tauri-plugin-http = "2"
+tauri-plugin-store = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = "0.8"
+tracing = "0.1"

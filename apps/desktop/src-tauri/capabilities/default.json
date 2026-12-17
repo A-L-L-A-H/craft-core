@@ -1,0 +1,57 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window: core APIs and the Rust sidecar it starts.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "store:default",
+    {
+      "identifier": "http:default",
+      "allow": [{ "url": "http://127.0.0.1:*/*" }]
+    },
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "binaries/craft-zero-sidecar",
+          "sidecar": true,
+          "args": [
+            { "fixed": "--port" },
+            { "validator": "\\d+" },
+            { "fixed": "--token" },
+            { "validator": "[A-Za-z0-9]{48}" },
+            { "fixed": "--db" },
+            { "validator": "sqlite://[^\\s]+" }
+          ]
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "binaries/craft-zero-sidecar",
+          "sidecar": true,
+          "args": [
+            { "fixed": "--port" },
+            { "validator": "\\d+" },
+            { "fixed": "--token" },
+            { "validator": "[A-Za-z0-9]{48}" },
+            { "fixed": "--db" },
+            { "validator": "sqlite://[^\\s]+" }
+          ]
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-kill",
+      "allow": [
+        {
+          "name": "binaries/craft-zero-sidecar",
+          "sidecar": true
+        }
+      ]
+    }
+  ]
+}

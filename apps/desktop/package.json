@@ -1,0 +1,23 @@
+{
+  "name": "@craft-zero/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri",
+    "sidecar": "node scripts/build-sidecar.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@craft-zero/shared": "workspace:*",
+    "@craft-zero/ui": "workspace:*",
+    "@tauri-apps/api": "^2.2.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0",
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}

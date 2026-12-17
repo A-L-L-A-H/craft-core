@@ -1,0 +1,218 @@
+---
+# The templates offered in the marketplace.
+#
+# A manifest is a list of `{ collection, key, from, values }` entries. Each
+# entry is inserted into the tenant's own copy of that collection, so every
+# tenant gets its own rows rather than sharing the template's.
+#
+# `key` names the row so later entries can point at it through `from`:
+# `{ "from": { "tracker_id": "board" } }` fills `tracker_id` with the id of the
+# row the entry with the key `board` created.
+#
+# The values use the same field names as the collection's schema, served by
+# `GET /api/schema`.
+
+- id: 1
+  name: Scrum Board
+  slug: scrum-board
+  description: A sprint-based board with a backlog, a sprint and a done column.
+  category: board
+  icon: columns
+  is_published: true
+  price_cents: 0
+  manifest:
+    create:
+      - collection: trackers
+        key: board
+        values:
+          name: Scrum Board
+          slug: scrum-board
+          description: A sprint-based board.
+      - collection: tracker_statuses
+        from:
+          tracker_id: board
+        values:
+          name: Backlog
+          slug: backlog
+          category: open
+          position: 0
+      - collection: tracker_statuses
+        from:
+          tracker_id: board
+        values:
+          name: Sprint
+          slug: sprint
+          category: in_progress
+          position: 1
+      - collection: tracker_statuses
+        from:
+          tracker_id: board
+        values:
+          name: Done
+          slug: done
+          category: closed
+          position: 2
+
+- id: 2
+  name: Kanban Board
+  slug: kanban-board
+  description: A flow board with a to-do, an in-progress and a done column.
+  category: board
+  icon: layout
+  is_published: true
+  price_cents: 0
+  manifest:
+    create:
+      - collection: trackers
+        key: board
+        values:
+          name: Kanban Board
+          slug: kanban-board
+          description: A flow board.
+      - collection: tracker_statuses
+        from:
+          tracker_id: board
+        values:
+          name: To Do
+          slug: to-do
+          category: open
+          position: 0
+      - collection: tracker_statuses
+        from:
+          tracker_id: board
+        values:
+          name: In Progress
+          slug: in-progress
+          category: in_progress
+          position: 1
+      - collection: tracker_statuses
+        from:
+          tracker_id: board
+        values:
+          name: Done
+          slug: done
+          category: closed
+          position: 2
+
+- id: 3
+  name: Bug Tracker
+  slug: bug-tracker
+  description: A tracker for defects, with a triage column and a fix column.
+  category: tracker
+  icon: bug
+  is_published: true
+  price_cents: 0
+  manifest:
+    create:
+      - collection: trackers
+        key: tracker
+        values:
+          name: Bug Tracker
+          slug: bug-tracker
+          description: A tracker for defects.
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Triage
+          slug: triage
+          category: open
+          position: 0
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Fixing
+          slug: fixing
+          category: in_progress
+          position: 1
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Fixed
+          slug: fixed
+          category: closed
+          position: 2
+
+- id: 4
+  name: Incident Log
+  slug: incident-log
+  description: A tracker for production incidents, from report to postmortem.
+  category: tracker
+  icon: alert
+  is_published: true
+  price_cents: 0
+  manifest:
+    create:
+      - collection: trackers
+        key: tracker
+        values:
+          name: Incident Log
+          slug: incident-log
+          description: A tracker for production incidents.
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Reported
+          slug: reported
+          category: open
+          position: 0
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Investigating
+          slug: investigating
+          category: in_progress
+          position: 1
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Resolved
+          slug: resolved
+          category: closed
+          position: 2
+
+- id: 5
+  name: Sprint Retrospective
+  slug: sprint-retrospective
+  description: A tracker for running retrospectives and tracking the actions.
+  category: tracker
+  icon: message
+  is_published: true
+  price_cents: 0
+  manifest:
+    create:
+      - collection: trackers
+        key: tracker
+        values:
+          name: Sprint Retrospective
+          slug: sprint-retrospective
+          description: A tracker for running retrospectives.
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Notes
+          slug: notes
+          category: open
+          position: 0
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Actions
+          slug: actions
+          category: in_progress
+          position: 1
+      - collection: tracker_statuses
+        from:
+          tracker_id: tracker
+        values:
+          name: Done
+          slug: done
+          category: closed
+          position: 2
