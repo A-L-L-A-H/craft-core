@@ -1,0 +1,24 @@
+{
+  "name": "craft-zero",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run --filter '@craft-zero/web' dev",
+    "build": "bun run --filter '@craft-zero/web' build",
+    "typecheck": "bun run --filter '*' typecheck",
+    "tauri": "bun run --filter '@craft-zero/desktop' tauri",
+    "tauri:dev": "bun run --filter '@craft-zero/desktop' tauri dev",
+    "tauri:build": "bun run --filter '@craft-zero/desktop' tauri build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vite": "^7.0.0"
+  }
+}
