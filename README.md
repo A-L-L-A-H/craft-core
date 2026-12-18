@@ -165,6 +165,7 @@ curl -X POST http://127.0.0.1:5150/api/collections/tasks \
 | `POST /api/auth/{register,login,forgot,reset,magic-link}` | the session flows |
 | `GET /api/auth/current` | the signed-in user and their scope |
 | `GET /api/dashboard/summary` | counts per status, taken from the data |
+| `GET /api/inbox` | everything that names the signed-in user |
 | `GET /api/marketplace` | the templates on offer |
 | `POST /api/marketplace/{id}/install` | copy a template into your tenant |
 | `GET /api/onboarding/state` | where the setup wizard stands |
@@ -176,8 +177,55 @@ A list answers with an envelope:
 { "data": [ ... ], "meta": { "page": 1, "per_page": 20, "total": 3, "total_pages": 1 } }
 ```
 
-Filters, sorting and paging ride on the query string:
-`?page=2&per_page=50&sort=-created_at&filter[status]=eq:todo`.
+Filters, sorting, searching and paging ride on the query string:
+`?page=2&per_page=50&sort=-created_at&filter[status]=eq:todo&search=login`.
+
+`sort` names the column, with a `-` in front for descending. `search` looks
+for the term in the text columns of the collection: a number or a date is not
+something a reader looks up by typing, so those columns are left out.
+
+A filter names an operator and a value. `eq`, `ne`, `gt`, `gte`, `lt` and
+`lte` compare, `like` and `contains` match text, and `in` and `not_in` take a
+list. `?filter[status]=in:todo,in_progress` matches a row whose status is
+either of them.
+
+### The inbox
+
+One endpoint answers "what is mine?". It gathers the rows across the
+collections that refer to a user, the tasks assigned to them, the issues they
+own and the comments they wrote, into a single list, newest first. The web
+app shows it at `/inbox`, under the name "My Work". Each kind is capped at 25
+rows, which is enough to start the day without paging through the whole
+tenant.
+
+### Resolved references
+
+A record that points at another row carries the name of that row beside the
+id, under the field name with a `_label` suffix:
+
+```json
+{ "project_id": 7, "project_id_label": "Getting started" }
+```
+
+The people are resolved as well: `assignee_id`, `user_id` and `reporter_id`
+come back with the person's name beside them. A table that shows only "3" is
+a table nobody can read.
+
+The lookups are made once per target collection per page rather than once per
+row, so a page of fifty records costs a handful of queries.
+
+## The interface
+
+A collection page is a search box, a filter on each status-like column, a
+sort dropdown and the page controls. The controls are built from the runtime
+schema, so a new collection gets them without a frontend change. A filter
+picks from the values the column actually holds, so it does not offer a
+choice that matches nothing.
+
+The left rail carries the dashboard, the inbox and the collections. The inbox
+is the page to start the day from: it is the one place that gathers the work
+that names the signed-in user, and the rest of the interface is organised
+around collections rather than around people.
 
 ## Environment
 

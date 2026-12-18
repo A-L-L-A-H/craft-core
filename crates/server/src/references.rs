@@ -164,7 +164,96 @@ pub async fn resolve_all(
         resolve(ctx, &target, records, &fields, scope).await?;
     }
 
+    // The fields that name a person point at the `users` table, which is a
+    // Loco entity rather than a collection in the registry, so they are
+    // resolved on their own.
+    resolve_people(ctx, collection, records).await;
+
     Ok(())
+}
+
+/// The fields of a collection that name a person.
+fn people_fields(collection: &craft_zero_core::Collection) -> Vec<String> {
+    collection
+        .fields
+        .iter()
+        .filter(|field| {
+            field.name == "user_id" || field.name == "assignee_id" || field.name == "reporter_id"
+        })
+        .map(|field| field.name.clone())
+        .collect()
+}
+
+/// Name the people the records refer to.
+///
+/// The people live in the `users` table, which the registry does not own, so
+/// they are read through the entity instead of through the generic query
+/// layer.
+async fn resolve_people(
+    ctx: &AppContext,
+    collection: &craft_zero_core::Collection,
+    records: &mut [Value],
+) {
+    let fields = people_fields(collection);
+    if fields.is_empty() || records.is_empty() {
+        return;
+    }
+
+    let mut wanted: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    for record in records.iter() {
+        for field in &fields {
+            if let Some(id) = record.get(field).and_then(Value::as_i64) {
+                wanted.insert(id);
+            }
+        }
+    }
+
+    if wanted.is_empty() {
+        return;
+    }
+
+    let names = user_names(ctx, &wanted).await;
+    if names.is_empty() {
+        return;
+    }
+
+    for record in records.iter_mut() {
+        let Some(map) = record.as_object_mut() else {
+            continue;
+        };
+        for field in &fields {
+            let Some(id) = map.get(field).and_then(Value::as_i64) else {
+                continue;
+            };
+            let label = names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| MISSING.to_owned());
+            map.insert(format!("{field}_label"), Value::from(label));
+        }
+    }
+}
+
+/// The names of the wanted users, read in one query.
+async fn user_names(
+    ctx: &AppContext,
+    wanted: &std::collections::HashSet<i64>,
+) -> std::collections::HashMap<i64, String> {
+    use sea_orm::ColumnTrait;
+    use sea_orm::EntityTrait;
+    use sea_orm::QueryFilter;
+
+    let ids: Vec<i64> = wanted.iter().copied().collect();
+
+    let Ok(rows) = crate::models::_entities::users::Entity::find()
+        .filter(crate::models::_entities::users::Column::Id.is_in(ids))
+        .all(&ctx.db)
+        .await
+    else {
+        return std::collections::HashMap::new();
+    };
+
+    rows.into_iter().map(|user| (user.id, user.name)).collect()
 }
 
 /// The empty map a record without references carries.

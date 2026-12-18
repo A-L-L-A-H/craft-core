@@ -134,6 +134,21 @@ export interface DashboardSummary {
   teams: number;
 }
 
+/** A person of the tenant. */
+export interface Person {
+  /** The numeric id the records refer to. */
+  id: number;
+  /** The public id. */
+  pid: string;
+  name: string;
+  email: string;
+}
+
+/** The people of the caller's tenant. */
+export interface People {
+  people: Person[];
+}
+
 /** One item of work in the inbox. */
 export interface InboxItem {
   /** The collection the row belongs to. */

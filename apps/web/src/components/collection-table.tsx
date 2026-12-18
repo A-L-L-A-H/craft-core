@@ -16,7 +16,7 @@ import {
 
 import { api, type CollectionView, type RowRecord } from "@shared/index";
 
-import { visibleFields } from "../lib/use-schema";
+import { peopleFields, visibleFields } from "../lib/use-schema";
 
 import { CollectionToolbar } from "./collection-toolbar";
 
@@ -38,6 +38,14 @@ function isStatusField(name: string): boolean {
   return ["status", "priority", "role", "category", "plan"].includes(name);
 }
 
+/** The heading of the column that names a person. */
+function labelOf(field: string): string {
+  if (field === "assignee_id") return "assignee";
+  if (field === "reporter_id") return "reporter";
+  if (field === "user_id") return "user";
+  return field;
+}
+
 /**
  * The table for a collection, generated from the runtime schema.
  */
@@ -50,6 +58,7 @@ export function CollectionTable({
 }) {
   const queryClient = useQueryClient();
   const fields = visibleFields(collection);
+  const people = peopleFields(collection);
   const [error, setError] = useState<string | null>(null);
 
   // The controls the reader has set. They are the query, so the table always
@@ -158,6 +167,9 @@ export function CollectionTable({
               {fields.map((field) => (
                 <TableHead key={field.name}>{field.name}</TableHead>
               ))}
+              {people.map((field) => (
+                <TableHead key={`${field.name}_label`}>{labelOf(field.name)}</TableHead>
+              ))}
               <TableHead className="w-20 text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -170,6 +182,15 @@ export function CollectionTable({
               >
                 {fields.map((field) => (
                   <TableCell key={field.name}>
+                    <CellValue
+                      field={field.name}
+                      value={record[field.name]}
+                      label={record[`${field.name}_label`]}
+                    />
+                  </TableCell>
+                ))}
+                {people.map((field) => (
+                  <TableCell key={`${field.name}_label`}>
                     <CellValue
                       field={field.name}
                       value={record[field.name]}

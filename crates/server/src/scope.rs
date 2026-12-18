@@ -44,6 +44,8 @@ pub fn from_claims(claims: &UserClaims) -> Scope {
             .get(TEAM_CLAIM)
             .and_then(serde_json::Value::as_i64),
         unrestricted: false,
+        tenant_only: false,
+        role: None,
     }
 }
 
