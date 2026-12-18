@@ -7,6 +7,8 @@ import { api, type CollectionView, type FieldView, type RowRecord } from "@share
 
 import { writableFields } from "../lib/use-schema";
 
+import { PeopleSelect } from "./people-select";
+
 /**
  * A form for one collection, built from the runtime schema.
  *
@@ -77,15 +79,25 @@ export function RecordForm({
               {field.name}
               {field.required ? <span className="ml-0.5 text-oxide">*</span> : null}
             </Label>
-            <Input
-              id={`field-${field.name}`}
-              type={inputType(field)}
-              value={values[field.name] ?? ""}
-              placeholder={placeholderFor(field)}
-              onChange={(event) =>
-                setValues((prev) => ({ ...prev, [field.name]: event.target.value }))
-              }
-            />
+            {isPeopleField(field) ? (
+              <PeopleSelect
+                id={`field-${field.name}`}
+                value={values[field.name] ?? ""}
+                onChange={(value) =>
+                  setValues((prev) => ({ ...prev, [field.name]: value }))
+                }
+              />
+            ) : (
+              <Input
+                id={`field-${field.name}`}
+                type={inputType(field)}
+                value={values[field.name] ?? ""}
+                placeholder={placeholderFor(field)}
+                onChange={(event) =>
+                  setValues((prev) => ({ ...prev, [field.name]: event.target.value }))
+                }
+              />
+            )}
           </div>
         ))}
       </div>
@@ -108,6 +120,11 @@ export function RecordForm({
       </div>
     </form>
   );
+}
+
+/** Is this field one that names a person? */
+function isPeopleField(field: FieldView): boolean {
+  return ["user_id", "assignee_id", "reporter_id"].includes(field.name);
 }
 
 /**

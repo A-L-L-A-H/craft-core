@@ -396,3 +396,54 @@ impl ActiveModel {
         self.update(db).await.map_err(ModelError::from)
     }
 }
+
+/// The people who share a tenant with the caller.
+///
+/// The memberships live in the collection registry, so the people are found by
+/// reading the membership rows and then looking up the users they name.
+pub async fn people_in_tenant(
+    ctx: &AppContext,
+    tenant_id: i64,
+) -> Result<Vec<super::_entities::users::Model>> {
+    use craft_zero_core::query::{build_select, select_rows, ListParams};
+    use craft_zero_core::Scope;
+    use sea_orm::EntityTrait;
+    use sea_orm::QueryFilter;
+
+    let registry = crate::registry::get(ctx)?;
+    let Ok(memberships) = registry.require("team_members") else {
+        return Ok(Vec::new());
+    };
+
+    // The people of a tenant live across all of its teams, so the membership
+    // rows are read with a scope that names the tenant but not a team.
+    let params = ListParams::default().normalised();
+    let Ok(stmt) = build_select(memberships, &Scope::tenant_only(tenant_id), &params) else {
+        return Ok(Vec::new());
+    };
+    let Ok(rows) = select_rows(&ctx.db, &stmt, memberships).await else {
+        return Ok(Vec::new());
+    };
+
+    // The memberships name the users; one lookup for all of them.
+    let ids: Vec<i64> = rows
+        .iter()
+        .filter_map(|row| row.get("user_id").and_then(serde_json::Value::as_i64))
+        .collect();
+
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let Ok(people) = Entity::find()
+        .filter(users::Column::Id.is_in(ids))
+        .all(&ctx.db)
+        .await
+    else {
+        return Ok(Vec::new());
+    };
+
+    let mut people = people;
+    people.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(people)
+}

@@ -188,8 +188,14 @@ pub fn apply_scope(
         stmt.and_where(Expr::col(Alias::new("tenant_id")).eq(tenant_id));
     }
     if collection.team_scoped {
-        let team_id = scope.team_id.ok_or(CoreError::Unscoped)?;
-        stmt.and_where(Expr::col(Alias::new("team_id")).eq(team_id));
+        // A scope that names a tenant but not a team reaches every team of
+        // that tenant; a scope that names neither cannot reach a team-scoped
+        // collection at all.
+        if let Some(team_id) = scope.team_id {
+            stmt.and_where(Expr::col(Alias::new("team_id")).eq(team_id));
+        } else if !scope.tenant_only {
+            return Err(CoreError::Unscoped);
+        }
     }
     Ok(())
 }

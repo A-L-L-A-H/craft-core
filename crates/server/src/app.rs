@@ -97,6 +97,7 @@ impl Hooks for App {
             .add_route(controllers::marketplace::routes())
             .add_route(controllers::onboarding::routes())
             .add_route(controllers::inbox::routes())
+            .add_route(controllers::people::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(MaintenanceWorker::build(ctx)).await?;

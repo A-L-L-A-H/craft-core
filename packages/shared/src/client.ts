@@ -11,6 +11,7 @@ import type {
   CurrentUser,
   DashboardSummary,
   Inbox,
+  People,
   ListQuery,
   LoginParams,
   MarketplaceItem,
@@ -234,6 +235,11 @@ export const api = {
   // ---- Dashboard ---------------------------------------------------------
   async dashboard(): Promise<DashboardSummary> {
     return request<DashboardSummary>("/dashboard/summary");
+  },
+
+  // ---- People -------------------------------------------------------------
+  async people(): Promise<People> {
+    return request<People>("/people");
   },
 
   // ---- Inbox -------------------------------------------------------------
